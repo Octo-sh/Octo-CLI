@@ -68,6 +68,7 @@ func init() {
 	runCmd.Flags().StringArrayP("only", "o", nil, "Run only specific targets (e.g. --only component:web --only service:postgres); repeatable, mutually exclusive with --all")
 	runCmd.Flags().Bool("all", false, "Run all discovered components and services without prompting; mutually exclusive with --only")
 	runCmd.Flags().BoolP("json", "j", false, "Output the ExecutionReport as JSON")
+	runCmd.Flags().String("log-dir", "", "Custom directory for process log files (default: OS temp directory)")
 	runCmd.Flags().Bool("dry-run", false, "Preview machine changes, ports, and execution impact without running (alias for octo preview)")
 
 	_ = runCmd.Flags().MarkHidden("only")
@@ -102,6 +103,7 @@ func runWithIntelligence(cmd *cobra.Command, args []string) error {
 	detach, _ := cmd.Flags().GetBool("detach")
 	sandbox, _ := cmd.Flags().GetBool("sandbox")
 	jsonOutput, _ := cmd.Flags().GetBool("json")
+	logDir, _ := cmd.Flags().GetString("log-dir")
 	if watch && detach {
 		return fmt.Errorf("cannot combine --watch and --detach")
 	}
@@ -271,6 +273,7 @@ func runWithIntelligence(cmd *cobra.Command, args []string) error {
 			Silent:  jsonOutput,
 			Sandbox: sandbox,
 			Args:    passthroughArgs,
+			LogDir:  logDir,
 			OnVerifiedStartup: func(rep intelligence.ExecutionReport) error {
 				updatedLock, err := intelligence.RecordVerifiedStrategiesWithLock(cwd, model, plan, rep, lock)
 				if err != nil {
@@ -324,6 +327,9 @@ func runWithIntelligence(cmd *cobra.Command, args []string) error {
 						statusInfo = " [started, not confirmed]"
 					}
 					fmt.Printf("  • %s (PID: %d)%s%s\n", proc.Component, proc.PID, portInfo, statusInfo)
+				}
+				if report.LogDir != "" {
+					fmt.Println(ui.Muted.Render(fmt.Sprintf("Logs available at: %s", report.LogDir)))
 				}
 				fmt.Println(ui.Muted.Render("Active processes recorded in .octo/processes.json"))
 			}
@@ -422,6 +428,7 @@ func runWithIntelligence(cmd *cobra.Command, args []string) error {
 			watchOpts := intelligence.ExecutionOptions{
 				Sandbox: sandbox,
 				Args:    passthroughArgs,
+				LogDir:  logDir,
 				OnVerifiedStartup: func(rep intelligence.ExecutionReport) error {
 					updatedLock, err := intelligence.RecordVerifiedStrategiesWithLock(cwd, model, plan, rep, lock)
 					if err != nil {
@@ -482,6 +489,7 @@ func runWithIntelligence(cmd *cobra.Command, args []string) error {
 		Silent:  jsonOutput,
 		Sandbox: sandbox,
 		Args:    passthroughArgs,
+		LogDir:  logDir,
 		OnVerifiedStartup: func(rep intelligence.ExecutionReport) error {
 			updatedLock, err := intelligence.RecordVerifiedStrategiesWithLock(cwd, model, plan, rep, lock)
 			if err != nil {

@@ -293,7 +293,7 @@ func DiagnoseExecutionFailure(reason string, err error) FailureDiagnostic {
 			Code:         FailureHealthcheckTimeout,
 			Class:        FailureClassHealthcheckTimeout,
 			RootCause:    "Service process started but failed to become healthy before the verification deadline expired.",
-			SuggestedFix: "Inspect service logs in .octo/logs/ to check for initialization delays or errors, or increase healthcheck timeout in octo.yaml.",
+			SuggestedFix: "Inspect process logs or output to check for initialization delays or errors, or increase healthcheck timeout in octo.yaml.",
 		}
 	}
 
@@ -418,7 +418,7 @@ func DiagnoseExecutionFailure(reason string, err error) FailureDiagnostic {
 			Code:         FailureProcessCrash,
 			Class:        FailureClassProcessCrash,
 			RootCause:    "Application process exited prematurely or crashed during startup.",
-			SuggestedFix: "Check application logs in .octo/logs/ to review the crash trace or stack dump.",
+			SuggestedFix: "Check process output or logs to review the crash trace or stack dump.",
 		}
 	}
 
@@ -426,7 +426,7 @@ func DiagnoseExecutionFailure(reason string, err error) FailureDiagnostic {
 		Code:         FailureUnknown,
 		Class:        FailureClassUnknown,
 		RootCause:    "Execution failed due to an unclassified error.",
-		SuggestedFix: "Inspect logs in .octo/logs/ and check process output for troubleshooting details.",
+		SuggestedFix: "Inspect process output or logs for troubleshooting details.",
 	}
 }
 

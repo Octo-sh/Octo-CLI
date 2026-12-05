@@ -67,10 +67,27 @@ for REPO_PATH in "${REPOS[@]}"; do
     continue
   fi
 
-  LANG=$(echo "$INSPECT_JSON" | grep -o '"language": *"[^"]*"' | head -1 | cut -d'"' -f4 || echo "unknown")
-  FRAMEWORK=$(echo "$INSPECT_JSON" | grep -o '"framework": *"[^"]*"' | head -1 | cut -d'"' -f4 || echo "unknown")
-  CONF_RAW=$(echo "$INSPECT_JSON" | grep -o '"confidence": *[0-9.]*' | head -1 | awk '{print $2}' || echo "0")
-  CONF_PCT=$(awk -v c="$CONF_RAW" 'BEGIN { printf "%.0f%%", c*100 }' 2>/dev/null || echo "100%")
+  if command -v python3 >/dev/null 2>&1; then
+    PARSED=$(python3 -c '
+import json, sys
+d = json.loads(sys.stdin.read())
+print(d.get("language") or "unknown")
+print(d.get("framework") or "unknown")
+conf = float(d.get("confidence") or 0)
+print(f"{conf*100:.0f}%")
+' <<< "$INSPECT_JSON" 2>/dev/null || true)
+    LANG=$(echo "$PARSED" | sed -n '1p')
+    FRAMEWORK=$(echo "$PARSED" | sed -n '2p')
+    CONF_PCT=$(echo "$PARSED" | sed -n '3p')
+    LANG="${LANG:-unknown}"
+    FRAMEWORK="${FRAMEWORK:-unknown}"
+    CONF_PCT="${CONF_PCT:-0%}"
+  else
+    LANG=$(echo "$INSPECT_JSON" | grep -o '"language": *"[^"]*"' | head -1 | cut -d'"' -f4 || echo "unknown")
+    FRAMEWORK=$(echo "$INSPECT_JSON" | grep -o '"framework": *"[^"]*"' | head -1 | cut -d'"' -f4 || echo "unknown")
+    CONF_RAW=$(echo "$INSPECT_JSON" | grep -o '"confidence": *[0-9.]*' | head -1 | awk '{print $2}' || echo "0")
+    CONF_PCT=$(awk -v c="$CONF_RAW" 'BEGIN { printf "%.0f%%", c*100 }' 2>/dev/null || echo "100%")
+  fi
 
   # 2. Plan execution
   PLAN_TARGET="$REPO_PATH"

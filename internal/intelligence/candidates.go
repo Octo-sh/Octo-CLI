@@ -197,6 +197,7 @@ func (GoExecutionCandidateProvider) Candidates(ctx context.Context, root string,
 
 func discoverNestedGoEntryPoints(ctx context.Context, componentRoot, componentPath string) ([]ExecutionCandidate, error) {
 	candidates := make([]ExecutionCandidate, 0)
+	seenDirs := make(map[string]int)
 	const maxDepth = 3
 
 	err := filepath.WalkDir(componentRoot, func(path string, entry os.DirEntry, err error) error {
@@ -210,13 +211,13 @@ func discoverNestedGoEntryPoints(ctx context.Context, componentRoot, componentPa
 
 		if entry.IsDir() {
 			name := entry.Name()
-			if name == ".git" || name == "vendor" || name == "node_modules" || strings.HasPrefix(name, ".") {
+			if name == ".git" || name == "vendor" || name == "node_modules" || name == "testdata" || strings.HasSuffix(name, "_testdata") || strings.HasPrefix(name, ".") {
 				return filepath.SkipDir
 			}
 			if depth > maxDepth { return filepath.SkipDir }
 			return nil
 		}
-		if depth > maxDepth || entry.Name() != "main.go" { return nil }
+		if depth > maxDepth || filepath.Ext(entry.Name()) != ".go" || strings.HasSuffix(entry.Name(), "_test.go") { return nil }
 
 		data, err := os.ReadFile(path)
 		if err != nil { return err }
@@ -225,6 +226,17 @@ func discoverNestedGoEntryPoints(ctx context.Context, componentRoot, componentPa
 		dir := filepath.Dir(rel)
 		slashDir := filepath.ToSlash(dir)
 		if slashDir == "." { return nil }
+
+		candidatePath := filepath.ToSlash(filepath.Join(componentPath, dir, entry.Name()))
+		if existingIdx, seen := seenDirs[slashDir]; seen {
+			if entry.Name() == "main.go" {
+				candidates[existingIdx].Evidence = []Evidence{{
+					Kind: EvidenceConfig, Path: candidatePath,
+					Detail: "A nested Go package contains a package-main entry point.", Strength: candidates[existingIdx].Confidence,
+				}}
+			}
+			return nil
+		}
 
 		confidence := 0.90
 		kind := "application"
@@ -238,7 +250,7 @@ func discoverNestedGoEntryPoints(ctx context.Context, componentRoot, componentPa
 			confidence = 0.80
 			id = "go.tool." + strings.ReplaceAll(slashDir, "/", ".")
 		}
-		candidatePath := filepath.ToSlash(filepath.Join(componentPath, dir, "main.go"))
+		seenDirs[slashDir] = len(candidates)
 		candidates = append(candidates, ExecutionCandidate{
 			Kind: kind, ID: id, Command: "go run ./" + slashDir, Confidence: confidence,
 			Evidence: []Evidence{{Kind: EvidenceConfig, Path: candidatePath, Detail: "A nested Go package contains a package-main entry point.", Strength: confidence}},
@@ -250,10 +262,41 @@ func discoverNestedGoEntryPoints(ctx context.Context, componentRoot, componentPa
 }
 
 func isGoMainPackage(data []byte) bool {
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "package main" || strings.HasPrefix(line, "package main ") { return true }
-		if line != "" && !strings.HasPrefix(line, "//") && !strings.HasPrefix(line, "/*") { break }
+	inBlockComment := false
+	for _, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(rawLine)
+		for len(line) > 0 {
+			if inBlockComment {
+				if end := strings.Index(line, "*/"); end >= 0 {
+					inBlockComment = false
+					line = strings.TrimSpace(line[end+2:])
+					continue
+				}
+				line = ""
+				break
+			}
+			if strings.HasPrefix(line, "//") {
+				line = ""
+				break
+			}
+			if strings.HasPrefix(line, "/*") {
+				if end := strings.Index(line[2:], "*/"); end >= 0 {
+					line = strings.TrimSpace(line[2+end+2:])
+					continue
+				}
+				inBlockComment = true
+				line = ""
+				break
+			}
+			break
+		}
+		if line == "" {
+			continue
+		}
+		if line == "package main" || strings.HasPrefix(line, "package main ") || strings.HasPrefix(line, "package main\t") || strings.HasPrefix(line, "package main;") {
+			return true
+		}
+		return false
 	}
 	return false
 }

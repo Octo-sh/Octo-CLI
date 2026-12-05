@@ -353,3 +353,35 @@ func TestGoExecutionCandidateProviderRootAppGo(t *testing.T) {
 	}
 }
 
+func TestGoExecutionCandidateProviderNestedNonMainFileWithBlockLicenseHeader(t *testing.T) {
+	root := t.TempDir()
+	_ = os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/headlamp/backend\n\ngo 1.24\n"), 0o644)
+	cmdDir := filepath.Join(root, "cmd")
+	if err := os.MkdirAll(cmdDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	licenseHeader := "/*\nCopyright 2025 The Authors.\nLicensed under the Apache License, Version 2.0.\n*/\n\npackage main\n\nfunc main() {}\n"
+	if err := os.WriteFile(filepath.Join(cmdDir, "server.go"), []byte(licenseHeader), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cmdDir, "helpers.go"), []byte("package main\n\nfunc helper() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	candidates, err := (GoExecutionCandidateProvider{}).Candidates(context.Background(), root, Component{
+		Name: "backend", Language: "Go", Path: ".",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	matches := 0
+	for _, c := range candidates {
+		if c.Command == "go run ./cmd" && c.Kind == "application" {
+			matches++
+		}
+	}
+	if matches != 1 {
+		t.Fatalf("expected exactly 1 application candidate 'go run ./cmd', got %d: %+v", matches, candidates)
+	}
+}
+

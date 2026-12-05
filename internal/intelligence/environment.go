@@ -1,6 +1,7 @@
 package intelligence
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -263,7 +264,7 @@ func requiredEnvironmentScopes(variable EnvironmentVariable, components []Compon
 
 func readEnvFile(path string) (map[string]string, error) {
 	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
+	if os.IsNotExist(err) || errors.Is(err, os.ErrNotExist) {
 		return map[string]string{}, nil
 	}
 	if err != nil {

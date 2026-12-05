@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"bufio"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -321,6 +322,9 @@ func scanFile(path string, patterns map[string]*regexp.Regexp) ([]EnvVar, error)
 
 	file, err := os.Open(path)
 	if err != nil {
+		if os.IsNotExist(err) || errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	defer file.Close()
@@ -363,7 +367,7 @@ func ReadEnvFile(envPath string) (map[string]string, error) {
 
 	file, err := os.Open(envPath)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if os.IsNotExist(err) || errors.Is(err, os.ErrNotExist) {
 			return vars, nil
 		}
 		return nil, err

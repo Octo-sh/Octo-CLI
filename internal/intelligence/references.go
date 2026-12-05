@@ -4,6 +4,7 @@ package intelligence
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -59,7 +60,14 @@ func dotenvFiles(componentRoot string) ([]string, error) {
 		}
 		name := entry.Name()
 		if name == ".env" || strings.HasPrefix(name, ".env.") {
-			files = append(files, filepath.Join(componentRoot, name))
+			target := filepath.Join(componentRoot, name)
+			// Skip dangling symlinks early
+			if _, err := os.Stat(target); err != nil {
+				if os.IsNotExist(err) || errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+			}
+			files = append(files, target)
 		}
 	}
 	sort.Strings(files)
@@ -72,6 +80,9 @@ func discoverDotenvReferences(files []string, sourceComponent string, componentI
 	for _, file := range files {
 		f, err := os.Open(file)
 		if err != nil {
+			if os.IsNotExist(err) || errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			return nil, err
 		}
 

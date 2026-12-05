@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -27,18 +28,28 @@ machine-readable diagnostics or '--strict' to enforce verified lockfile presence
 			path = args[0]
 		}
 
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+
 		model, err := intelligence.Analyze(path)
 		if err != nil {
 			return err
 		}
 
-		plan, err := (intelligence.DeterministicPlanner{}).Plan(cmd.Context(), model)
+		model, err = applyTargetSelectionFlags(cmd, model)
+		if err != nil {
+			return err
+		}
+
+		plan, err := (intelligence.DeterministicPlanner{}).Plan(ctx, model)
 		if err != nil {
 			return err
 		}
 
 		checks := intelligence.BuildVerificationChecks(model, plan)
-		results, verifyErr := intelligence.Verify(cmd.Context(), checks)
+		results, verifyErr := intelligence.Verify(ctx, checks)
 
 		lock, _ := intelligence.LoadOctoLock(path)
 		lockPresent := len(lock.Strategies) > 0
@@ -155,5 +166,6 @@ func init() {
 	verifyCmd.GroupID = "other"
 	verifyCmd.Flags().BoolP("json", "j", false, "Output verification results as JSON")
 	verifyCmd.Flags().Bool("strict", false, "Fail if .octo.lock is missing or contains invalidated strategies")
+	registerTargetSelectionFlags(verifyCmd, "Verify")
 	rootCmd.AddCommand(verifyCmd)
 }

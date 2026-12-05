@@ -45,19 +45,21 @@ func ParseTargetID(s string) (TargetID, error) {
 
 // TargetInfo provides detailed metadata about a detected target for display and selection.
 type TargetInfo struct {
-	ID         TargetID   `json:"id" yaml:"id"`
-	Name       string     `json:"name" yaml:"name"`
-	Kind       TargetKind `json:"kind" yaml:"kind"`
-	Role       string     `json:"role" yaml:"role"` // "application", "library", "service"
-	Path       string     `json:"path" yaml:"path"`
-	Runtime    string     `json:"runtime" yaml:"runtime"`
-	Command    string     `json:"command,omitempty" yaml:"command,omitempty"`
-	Port       int        `json:"port,omitempty" yaml:"port,omitempty"`
-	PortInfo   string     `json:"port_info,omitempty" yaml:"port_info,omitempty"`
-	DependsOn  []string   `json:"depends_on,omitempty" yaml:"depends_on,omitempty"`
-	IsRunnable bool       `json:"is_runnable" yaml:"is_runnable"`
-	IsWrapper  bool       `json:"is_wrapper" yaml:"is_wrapper"`
-	Reason     string     `json:"reason,omitempty" yaml:"reason,omitempty"`
+	ID          TargetID   `json:"id" yaml:"id"`
+	Name        string     `json:"name" yaml:"name"`
+	Kind        TargetKind `json:"kind" yaml:"kind"`
+	Role        string     `json:"role" yaml:"role"` // "application", "library", "service"
+	Path        string     `json:"path" yaml:"path"`
+	Runtime     string     `json:"runtime" yaml:"runtime"`
+	Command     string     `json:"command,omitempty" yaml:"command,omitempty"`
+	Port        int        `json:"port,omitempty" yaml:"port,omitempty"`
+	PortInfo    string     `json:"port_info,omitempty" yaml:"port_info,omitempty"`
+	DependsOn   []string   `json:"depends_on,omitempty" yaml:"depends_on,omitempty"`
+	IsRunnable  bool       `json:"is_runnable" yaml:"is_runnable"`
+	IsWrapper   bool       `json:"is_wrapper" yaml:"is_wrapper"`
+	IsAuxiliary bool       `json:"is_auxiliary,omitempty" yaml:"is_auxiliary,omitempty"`
+	IsCore      bool       `json:"is_core,omitempty" yaml:"is_core,omitempty"`
+	Reason      string     `json:"reason,omitempty" yaml:"reason,omitempty"`
 }
 
 // SelectionOptions specifies target filtering options for CLI flags and MCP tool calls.
@@ -91,6 +93,8 @@ func AllTargets(model ProjectModel) []TargetInfo {
 			}
 		}
 		isRunnable := role != "library"
+		isAux := comp.IsAuxiliary || IsAuxiliaryComponent(comp)
+		isCore := isRunnable && !isAux && isCoreComponent(comp.Name, comp.Path)
 
 		badgeParts := []string{}
 		if comp.Language != "" {
@@ -110,23 +114,27 @@ func AllTargets(model ProjectModel) []TargetInfo {
 		}
 
 		targets = append(targets, TargetInfo{
-			ID:         TargetID{Kind: TargetKindComponent, Name: comp.Name},
-			Name:       comp.Name,
-			Kind:       TargetKindComponent,
-			Role:       role,
-			Path:       comp.Path,
-			Runtime:    badge,
-			Command:    comp.RunCommand,
-			Port:       comp.Port,
-			PortInfo:   portStr,
-			DependsOn:  comp.DependsOn,
-			IsRunnable: isRunnable,
-			Reason:     comp.NonRunnableReason,
+			ID:          TargetID{Kind: TargetKindComponent, Name: comp.Name},
+			Name:        comp.Name,
+			Kind:        TargetKindComponent,
+			Role:        role,
+			Path:        comp.Path,
+			Runtime:     badge,
+			Command:     comp.RunCommand,
+			Port:        comp.Port,
+			PortInfo:    portStr,
+			DependsOn:   comp.DependsOn,
+			IsRunnable:  isRunnable,
+			IsAuxiliary: isAux,
+			IsCore:      isCore,
+			Reason:      comp.NonRunnableReason,
 		})
 	}
 
 	for _, svc := range model.Services {
 		isWrapper := isComponentServiceWrapper(svc, model.Components)
+		isAux := isAuxiliaryServiceName(svc.Name, svc.Image)
+		isCore := !isWrapper && !isAux
 		portStr := ""
 		if len(svc.Ports) > 0 {
 			portStr = "→ " + strings.Join(svc.Ports, ", ")
@@ -138,17 +146,19 @@ func AllTargets(model ProjectModel) []TargetInfo {
 		}
 
 		targets = append(targets, TargetInfo{
-			ID:         TargetID{Kind: TargetKindService, Name: svc.Name},
-			Name:       svc.Name,
-			Kind:       TargetKindService,
-			Role:       "service",
-			Path:       svc.Image,
-			Runtime:    runtime,
-			PortInfo:   portStr,
-			DependsOn:  svc.DependsOn,
-			IsRunnable: !isWrapper,
-			IsWrapper:  isWrapper,
-			Reason:     map[bool]string{true: "Compose build wrapper for local component"}[isWrapper],
+			ID:          TargetID{Kind: TargetKindService, Name: svc.Name},
+			Name:        svc.Name,
+			Kind:        TargetKindService,
+			Role:        "service",
+			Path:        svc.Image,
+			Runtime:     runtime,
+			PortInfo:    portStr,
+			DependsOn:   svc.DependsOn,
+			IsRunnable:  !isWrapper,
+			IsWrapper:   isWrapper,
+			IsAuxiliary: isAux,
+			IsCore:      isCore,
+			Reason:      map[bool]string{true: "Compose build wrapper for local component"}[isWrapper],
 		})
 	}
 
@@ -173,6 +183,11 @@ func FormatAvailableTargets(model ProjectModel) string {
 	var lines []string
 	for _, t := range runnable {
 		details := []string{}
+		if t.IsCore {
+			details = append(details, "core")
+		} else if t.IsAuxiliary {
+			details = append(details, "plugin/example")
+		}
 		if t.Path != "" && t.Path != "." {
 			details = append(details, t.Path)
 		}
@@ -192,6 +207,96 @@ func FormatAvailableTargets(model ProjectModel) string {
 		lines = append(lines, fmt.Sprintf("  - %s%s", t.ID.String(), desc))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// DefaultSelectedTargets returns the targets that should be pre-selected by default.
+// When a repository has more than 3 runnable targets, only primary runnable services
+// (like backend, frontend, server, web, api, app, or root) are pre-selected by default.
+func DefaultSelectedTargets(model ProjectModel) []TargetID {
+	runnable := RunnableTargets(model)
+	if len(runnable) <= 3 {
+		selected := make([]TargetID, len(runnable))
+		for i, r := range runnable {
+			selected[i] = r.ID
+		}
+		return selected
+	}
+
+	var coreTargets []TargetID
+	for _, t := range runnable {
+		if t.IsCore {
+			coreTargets = append(coreTargets, t.ID)
+		}
+	}
+
+	// If at least one core target was identified, pre-select only core targets
+	if len(coreTargets) > 0 {
+		return coreTargets
+	}
+
+	// Fallback if no targets matched core keywords: select all non-auxiliary targets
+	var nonAux []TargetID
+	for _, t := range runnable {
+		if !t.IsAuxiliary {
+			nonAux = append(nonAux, t.ID)
+		}
+	}
+	if len(nonAux) > 0 {
+		return nonAux
+	}
+
+	// If everything is auxiliary, select all runnable targets
+	selected := make([]TargetID, len(runnable))
+	for i, r := range runnable {
+		selected[i] = r.ID
+	}
+	return selected
+}
+
+func isCoreComponent(name, path string) bool {
+	if path == "" || path == "." {
+		return true
+	}
+	nameLower := strings.ToLower(name)
+	cleanPath := filepath.ToSlash(filepath.Clean(path))
+	pathLower := strings.ToLower(cleanPath)
+
+	coreKeywords := []string{
+		"backend",
+		"frontend",
+		"server",
+		"web",
+		"app",
+		"api",
+		"ui",
+		"client",
+		"gateway",
+		"service",
+		"core",
+	}
+
+	for _, kw := range coreKeywords {
+		if nameLower == kw || strings.Contains(nameLower, kw) {
+			return true
+		}
+		for _, part := range strings.Split(pathLower, "/") {
+			if part == kw || strings.Contains(part, kw) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isAuxiliaryServiceName(name, image string) bool {
+	lowerName := strings.ToLower(name)
+	lowerImage := strings.ToLower(image)
+	for _, aux := range []string{"doc", "docs", "example", "examples", "test", "tests", "benchmark", "benchmarks"} {
+		if lowerName == aux || strings.Contains(lowerName, aux) || strings.Contains(lowerImage, aux) {
+			return true
+		}
+	}
+	return false
 }
 
 // ResolveTargetSelector resolves a single selector string (e.g. "component:web", "service:postgres", or "web") to a TargetID.

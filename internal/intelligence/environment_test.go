@@ -1,6 +1,7 @@
 package intelligence
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -219,6 +220,58 @@ func TestResolveEnvironmentSkipRequiredCheck(t *testing.T) {
 	}
 	if env.Values["MISSING_KEY"] != "" {
 		t.Fatalf("expected MISSING_KEY to be empty, got: %s", env.Values["MISSING_KEY"])
+	}
+}
+
+func TestDanglingEnvSymlinkIgnored(t *testing.T) {
+	root := t.TempDir()
+
+	// 1. Create root .env.example
+	if err := os.WriteFile(filepath.Join(root, ".env.example"), []byte("DATABASE_URL=postgres://localhost:5432/db\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Create root package.json with workspaces
+	packageJSON := `{
+		"name": "dangling-symlink-test",
+		"workspaces": ["packages/*"]
+	}`
+	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(packageJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Create packages/prisma
+	prismaDir := filepath.Join(root, "packages", "prisma")
+	if err := os.MkdirAll(prismaDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	prismaPkg := `{
+		"name": "@app/prisma",
+		"version": "1.0.0"
+	}`
+	if err := os.WriteFile(filepath.Join(prismaDir, "package.json"), []byte(prismaPkg), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. Create dangling symlink packages/prisma/.env -> ../../.env (which does not exist)
+	symlinkPath := filepath.Join(prismaDir, ".env")
+	if err := os.Symlink("../../.env", symlinkPath); err != nil {
+		t.Skipf("skipping symlink test: symlinks not supported on this platform: %v", err)
+	}
+
+	// Verify Analyze / Inspect succeeds without error
+	model, err := Analyze(root)
+	if err != nil {
+		t.Fatalf("Analyze failed on dangling symlink: %v", err)
+	}
+
+	// Verify Plan succeeds without error
+	plan, err := (DeterministicPlanner{}).Plan(context.Background(), model)
+	if err != nil {
+		t.Fatalf("Plan failed on dangling symlink: %v", err)
+	}
+	if len(plan.Steps) == 0 {
+		t.Fatal("expected plan steps to be generated")
 	}
 }
 

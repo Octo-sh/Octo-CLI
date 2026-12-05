@@ -3,6 +3,7 @@ package intelligence
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -228,6 +229,80 @@ func (ShellAdapter) Execute(ctx context.Context, step ExecutionStep, env Resolve
 	return nil
 }
 
+// tailBuffer captures the trailing output of a process in memory without unbounded growth.
+type tailBuffer struct {
+	mu    sync.Mutex
+	buf   []byte
+	limit int
+}
+
+func newTailBuffer(limit int) *tailBuffer {
+	if limit <= 0 {
+		limit = 64 * 1024 // 64 KB default
+	}
+	return &tailBuffer{limit: limit}
+}
+
+func (tb *tailBuffer) Write(p []byte) (n int, err error) {
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+
+	tb.buf = append(tb.buf, p...)
+	if len(tb.buf) > tb.limit {
+		tb.buf = tb.buf[len(tb.buf)-tb.limit:]
+	}
+	return len(p), nil
+}
+
+func (tb *tailBuffer) String() string {
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+	return string(tb.buf)
+}
+
+func (tb *tailBuffer) LastLines(count int) string {
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+	if len(tb.buf) == 0 {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(string(tb.buf), "\r\n"), "\n")
+	if len(lines) > count {
+		lines = lines[len(lines)-count:]
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// DefaultLogDir returns the system temporary directory path for storing
+// persistent process logs for a given repository without polluting the repository workspace.
+func DefaultLogDir(root string) string {
+	if root == "" {
+		root = "."
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil || abs == "" {
+		abs = root
+	}
+	base := filepath.Base(abs)
+	if base == "" || base == "/" || base == "." {
+		base = "octo-project"
+	}
+	var slug strings.Builder
+	for _, r := range base {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			slug.WriteRune(r)
+		} else {
+			slug.WriteRune('-')
+		}
+	}
+	cleanSlug := strings.Trim(slug.String(), "-")
+	if cleanSlug == "" {
+		cleanSlug = "project"
+	}
+	h := sha256.Sum256([]byte(abs))
+	return filepath.Join(os.TempDir(), "octo-logs", fmt.Sprintf("%s-%x", cleanSlug, h[:4]))
+}
+
 func (ShellAdapter) Start(ctx context.Context, step ExecutionStep, env ResolvedEnvironment) (RunningProcess, error) {
 	if step.Command == "" {
 		return nil, fmt.Errorf("step %q has no command", step.ID)
@@ -240,38 +315,39 @@ func (ShellAdapter) Start(ctx context.Context, step ExecutionStep, env ResolvedE
 	stepEnv := env.ForStep(step)
 	cmd.Env = mergedEnvironmentWithStep(stepEnv.Values, step.Environment)
 
-	workDir := step.WorkDir
-	if workDir == "" {
-		workDir = "."
-	}
-	logDir := filepath.Join(workDir, ".octo", "logs")
-	_ = os.MkdirAll(logDir, 0o755)
 	logName := step.Component
 	if logName == "" {
 		logName = "process"
 	}
 
+	tail := newTailBuffer(64 * 1024)
+
 	var stdoutW, stderrW io.Writer
 	if isSilentExecution(ctx) || isDetachedExecution(ctx) {
-		stdoutW = io.Discard
-		stderrW = io.Discard
+		stdoutW = tail
+		stderrW = tail
 	} else {
 		pfx := fmt.Sprintf("[%s] ", logName)
 		pw := &prefixWriter{writer: os.Stdout, prefix: pfx}
-		stdoutW = pw
-		stderrW = pw
+		stdoutW = io.MultiWriter(pw, tail)
+		stderrW = io.MultiWriter(pw, tail)
 	}
+
+	logDir := getLogDir(ctx)
+	if logDir == "" {
+		root := step.WorkDir
+		if root == "" {
+			root = "."
+		}
+		logDir = DefaultLogDir(root)
+	}
+	_ = os.MkdirAll(logDir, 0o755)
 
 	logFilePath := filepath.Join(logDir, logName+".log")
 	logFile, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err == nil {
-		if stdoutW == io.Discard {
-			cmd.Stdout = logFile
-			cmd.Stderr = logFile
-		} else {
-			cmd.Stdout = io.MultiWriter(logFile, stdoutW)
-			cmd.Stderr = io.MultiWriter(logFile, stderrW)
-		}
+		cmd.Stdout = io.MultiWriter(logFile, stdoutW)
+		cmd.Stderr = io.MultiWriter(logFile, stderrW)
 	} else {
 		cmd.Stdout = stdoutW
 		cmd.Stderr = stderrW
@@ -287,6 +363,7 @@ func (ShellAdapter) Start(ctx context.Context, step ExecutionStep, env ResolvedE
 		cmd:      cmd,
 		logFile:  logFile,
 		logPath:  logFilePath,
+		tailBuf:  tail,
 		waitDone: make(chan struct{}),
 	}
 	go func() {
@@ -328,15 +405,21 @@ type shellProcess struct {
 	cmd      *exec.Cmd
 	logFile  *os.File
 	logPath  string
+	tailBuf  *tailBuffer
 	waitDone chan struct{}
 	waitErr  error
 	closeMu  sync.Mutex
 	closed   bool
 }
 
-// LastOutput returns the final lines of the process log file if available,
+// LastOutput returns the final lines of the process log from memory (or log file if needed),
 // aiding failure diagnosis (e.g. port bind collision or compilation panic).
 func (p *shellProcess) LastOutput() string {
+	if p.tailBuf != nil {
+		if out := p.tailBuf.LastLines(5); out != "" {
+			return out
+		}
+	}
 	if p.logPath == "" {
 		return ""
 	}
@@ -349,6 +432,20 @@ func (p *shellProcess) LastOutput() string {
 		lines = lines[len(lines)-5:]
 	}
 	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// Output returns the full captured process output from memory (or log file if needed).
+func (p *shellProcess) Output() string {
+	if p.tailBuf != nil {
+		if s := p.tailBuf.String(); s != "" {
+			return s
+		}
+	}
+	if p.logPath != "" {
+		data, _ := os.ReadFile(p.logPath)
+		return string(data)
+	}
+	return ""
 }
 
 func (p *shellProcess) closeLog() {

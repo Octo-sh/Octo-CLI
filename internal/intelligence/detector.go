@@ -380,6 +380,33 @@ func detectGoWorkspaceProject(root string) (DetectedProject, error) {
 	return project, nil
 }
 
+func goModuleBaseName(modulePath string) string {
+	parts := strings.Split(strings.TrimSpace(modulePath), "/")
+	if len(parts) == 0 {
+		return ""
+	}
+	last := parts[len(parts)-1]
+	// Skip Go semantic import version suffixes (e.g. github.com/charmbracelet/gum/v2 -> gum).
+	if len(parts) >= 2 && isGoMajorVersionSegment(last) {
+		if prev := parts[len(parts)-2]; prev != "" {
+			return prev
+		}
+	}
+	return last
+}
+
+func isGoMajorVersionSegment(seg string) bool {
+	if len(seg) < 2 || seg[0] != 'v' {
+		return false
+	}
+	for i := 1; i < len(seg); i++ {
+		if seg[i] < '0' || seg[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func detectGoProject(root string) (DetectedProject, error) {
 	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil { return DetectedProject{}, err }
@@ -388,8 +415,7 @@ func detectGoProject(root string) (DetectedProject, error) {
 		fields := strings.Fields(line)
 		if len(fields) >= 2 && fields[0] == "go" { project.Version = fields[1] }
 		if len(fields) >= 2 && fields[0] == "module" {
-			parts := strings.Split(fields[1], "/")
-			if len(parts) > 0 && parts[len(parts)-1] != "" { project.Name = parts[len(parts)-1] }
+			if name := goModuleBaseName(fields[1]); name != "" { project.Name = name }
 		}
 	}
 	return project, nil

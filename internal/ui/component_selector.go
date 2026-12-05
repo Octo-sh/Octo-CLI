@@ -73,19 +73,29 @@ var (
 
 	glowHelpStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#626262"))
+
+	glowCoreBadge = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color("#50FA7B")) // vibrant mint green
+
+	glowAuxBadge = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#767676")) // muted slate gray
 )
 
 type SelectableItem struct {
-	ID        intelligence.TargetID
-	Name      string
-	IsService bool
-	Badge     string
-	Path      string
-	Runtime   string
-	Command   string
-	PortInfo  string
-	DependsOn []string
-	Selected  bool
+	ID          intelligence.TargetID
+	Name        string
+	IsService   bool
+	Badge       string
+	Path        string
+	Runtime     string
+	Command     string
+	PortInfo    string
+	DependsOn   []string
+	Selected    bool
+	IsCore      bool
+	IsAuxiliary bool
+	Category    string // "[core]" or "[plugin/example]"
 }
 
 type selectorState int
@@ -111,20 +121,31 @@ type componentSelectorModel struct {
 
 func newComponentSelectorModel(model intelligence.ProjectModel) componentSelectorModel {
 	runnable := intelligence.RunnableTargets(model)
-	items := make([]SelectableItem, 0, len(runnable))
+	defaultSelected := make(map[intelligence.TargetID]bool)
+	for _, id := range intelligence.DefaultSelectedTargets(model) {
+		defaultSelected[id] = true
+	}
 
+	items := make([]SelectableItem, 0, len(runnable))
 	for _, t := range runnable {
+		category := "[core]"
+		if t.IsAuxiliary {
+			category = "[plugin/example]"
+		}
 		items = append(items, SelectableItem{
-			ID:        t.ID,
-			Name:      t.Name,
-			IsService: t.Kind == intelligence.TargetKindService,
-			Badge:     t.Runtime,
-			Path:      t.Path,
-			Runtime:   t.Runtime,
-			Command:   t.Command,
-			PortInfo:  t.PortInfo,
-			DependsOn: t.DependsOn,
-			Selected:  true, // Default selected
+			ID:          t.ID,
+			Name:        t.Name,
+			IsService:   t.Kind == intelligence.TargetKindService,
+			Badge:       t.Runtime,
+			Path:        t.Path,
+			Runtime:     t.Runtime,
+			Command:     t.Command,
+			PortInfo:    t.PortInfo,
+			DependsOn:   t.DependsOn,
+			Selected:    defaultSelected[t.ID],
+			IsCore:      t.IsCore,
+			IsAuxiliary: t.IsAuxiliary,
+			Category:    category,
 		})
 	}
 
@@ -295,14 +316,18 @@ func (m componentSelectorModel) View() string {
 
 	compCount := 0
 	svcCount := 0
+	selectedCount := 0
 	for _, it := range m.items {
 		if it.IsService {
 			svcCount++
 		} else {
 			compCount++
 		}
+		if it.Selected {
+			selectedCount++
+		}
 	}
-	summary := fmt.Sprintf("%d targets (%d components · %d services)", len(m.items), compCount, svcCount)
+	summary := fmt.Sprintf("%d targets (%d selected · %d components · %d services)", len(m.items), selectedCount, compCount, svcCount)
 	b.WriteString("  " + glowSubtitleStyle.Render(summary) + "\n\n")
 
 	if m.resolveErr != nil {
@@ -343,6 +368,11 @@ func (m componentSelectorModel) View() string {
 			check = glowCheckOn.Render("[✓]")
 		}
 
+		catBadge := glowCoreBadge.Render("[core]")
+		if item.IsAuxiliary {
+			catBadge = glowAuxBadge.Render("[plugin/example]")
+		}
+
 		name := glowTitleInactive.Render(item.Name)
 		tag := glowTagInactive.Render(item.Badge)
 		if isActive {
@@ -355,8 +385,8 @@ func (m componentSelectorModel) View() string {
 			port = glowPortStyle.Render(item.PortInfo)
 		}
 
-		// Line 1: Bar + Check + Name + Tag + Port
-		b.WriteString(fmt.Sprintf("%s%s %s  %s", bar, check, name, tag))
+		// Line 1: Bar + Check + Category + Name + Tag + Port
+		b.WriteString(fmt.Sprintf("%s%s %s %s  %s", bar, check, catBadge, name, tag))
 		if port != "" {
 			b.WriteString("  " + port)
 		}
@@ -390,7 +420,7 @@ func (m componentSelectorModel) View() string {
 		b.WriteString("  " + glowDetailInactive.Render(fmt.Sprintf("▼ (+%d more below)", len(m.items)-end)) + "\n\n")
 	}
 
-	b.WriteString("  " + glowHelpStyle.Render("↑/↓ navigate • space toggle • a select all • enter confirm • q quit") + "\n")
+	b.WriteString("  " + glowHelpStyle.Render("↑/↓ navigate • space toggle • a toggle all • enter confirm • q quit") + "\n")
 	return b.String()
 }
 

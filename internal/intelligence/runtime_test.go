@@ -2,8 +2,10 @@ package intelligence
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -124,6 +126,80 @@ func TestCreateShellCmdCrossPlatform(t *testing.T) {
 		}
 		if len(cmd.Args) < 3 || cmd.Args[1] != "-c" {
 			t.Fatalf("expected -c argument on non-Windows, got %v", cmd.Args)
+		}
+	}
+}
+
+func TestDefaultLogDir(t *testing.T) {
+	temp := t.TempDir()
+	logDir := DefaultLogDir(temp)
+	if !strings.HasPrefix(logDir, filepath.Clean(os.TempDir())) {
+		t.Fatalf("expected log dir under os.TempDir(), got %s", logDir)
+	}
+	if !strings.Contains(logDir, "octo-logs") {
+		t.Fatalf("expected log dir to contain octo-logs, got %s", logDir)
+	}
+}
+
+func TestTailBuffer(t *testing.T) {
+	tb := newTailBuffer(30)
+	_, _ = tb.Write([]byte("line 1\n"))
+	_, _ = tb.Write([]byte("line 2\n"))
+	_, _ = tb.Write([]byte("line 3\n"))
+	_, _ = tb.Write([]byte("line 4\n"))
+	_, _ = tb.Write([]byte("line 5\n"))
+
+	if len(tb.buf) > 30 {
+		t.Fatalf("expected buffer length <= 30, got %d", len(tb.buf))
+	}
+	last := tb.LastLines(2)
+	if !strings.Contains(last, "line 5") {
+		t.Fatalf("expected last lines to contain line 5, got %q", last)
+	}
+}
+
+func TestShellAdapterStartNoRepoLogClutter(t *testing.T) {
+	temp := t.TempDir()
+	adapter := ShellAdapter{}
+	step := ExecutionStep{
+		ID:        "component.web.start",
+		Component: "web",
+		Command:   "echo starting-web-server",
+		WorkDir:   temp,
+		Phase:     PhaseStart,
+	}
+
+	proc, err := adapter.Start(context.Background(), step, ResolvedEnvironment{})
+	if err != nil {
+		t.Fatalf("failed to start step: %v", err)
+	}
+	_ = proc.Wait()
+
+	// Verify that proc captured output in memory
+	if lo, ok := proc.(interface{ LastOutput() string }); ok {
+		if !strings.Contains(lo.LastOutput(), "starting-web-server") {
+			t.Fatalf("expected LastOutput to contain process output, got %q", lo.LastOutput())
+		}
+	}
+
+	// Verify that NO .log or .octo/logs directory was created in the repo temp directory
+	octoDir := filepath.Join(temp, ".octo")
+	if _, err := os.Stat(octoDir); !os.IsNotExist(err) {
+		t.Fatalf("expected .octo directory NOT to exist in repo, but it exists: %v", err)
+	}
+	logFileInRepo := filepath.Join(temp, "web.log")
+	if _, err := os.Stat(logFileInRepo); !os.IsNotExist(err) {
+		t.Fatalf("expected web.log NOT to exist in repo root, but it exists")
+	}
+
+	// Verify log file was written in DefaultLogDir instead
+	if la, ok := proc.(LogAwareProcess); ok {
+		logPath := la.LogPath()
+		if !strings.HasPrefix(logPath, filepath.Clean(os.TempDir())) {
+			t.Fatalf("expected log file under os.TempDir(), got %s", logPath)
+		}
+		if _, err := os.Stat(logPath); err != nil {
+			t.Fatalf("expected log file to exist at %s: %v", logPath, err)
 		}
 	}
 }

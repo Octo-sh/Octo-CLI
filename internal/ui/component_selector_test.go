@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -395,5 +396,92 @@ func TestComponentSelectorResizeMaintainsCursorVisibility(t *testing.T) {
 	// Cursor 10 must be visible: scrollOffset <= 10 < scrollOffset + 4
 	if m.cursor < m.scrollOffset || m.cursor >= m.scrollOffset+4 {
 		t.Fatalf("cursor %d not visible with scrollOffset %d and maxVisible 4", m.cursor, m.scrollOffset)
+	}
+}
+
+func TestComponentSelectorDefaultSelection20Components(t *testing.T) {
+	comps := []intelligence.Component{
+		{Name: "backend", Path: "backend", RunCommand: "go run main.go", Role: "application"},
+		{Name: "frontend", Path: "frontend", RunCommand: "npm run dev", Role: "application"},
+	}
+	for i := 1; i <= 18; i++ {
+		comps = append(comps, intelligence.Component{
+			Name:       fmt.Sprintf("plugin-example-%d", i),
+			Path:       fmt.Sprintf("plugins/examples/example-%d", i),
+			RunCommand: "npm start",
+			Role:       "application",
+		})
+	}
+
+	model := intelligence.ProjectModel{Components: comps}
+	selModel := newComponentSelectorModel(model)
+
+	if len(selModel.items) != 20 {
+		t.Fatalf("expected 20 items, got %d", len(selModel.items))
+	}
+
+	var selectedCount, coreCount, auxCount int
+	for _, item := range selModel.items {
+		if item.Selected {
+			selectedCount++
+		}
+		if item.IsCore {
+			coreCount++
+			if item.Category != "[core]" {
+				t.Errorf("expected item %s to have category [core], got %s", item.Name, item.Category)
+			}
+			if !item.Selected {
+				t.Errorf("expected core item %s to be pre-selected", item.Name)
+			}
+		}
+		if item.IsAuxiliary {
+			auxCount++
+			if item.Category != "[plugin/example]" {
+				t.Errorf("expected item %s to have category [plugin/example], got %s", item.Name, item.Category)
+			}
+			if item.Selected {
+				t.Errorf("expected auxiliary item %s to NOT be pre-selected", item.Name)
+			}
+		}
+	}
+
+	if coreCount != 2 {
+		t.Fatalf("expected 2 core items, got %d", coreCount)
+	}
+	if auxCount != 18 {
+		t.Fatalf("expected 18 auxiliary items, got %d", auxCount)
+	}
+	if selectedCount != 2 {
+		t.Fatalf("expected 2 selected items by default, got %d", selectedCount)
+	}
+
+	// Verify view renders category badges and help text
+	view := selModel.View()
+	if !strings.Contains(view, "[core]") {
+		t.Fatal("expected view to contain [core] badge")
+	}
+	if !strings.Contains(view, "[plugin/example]") {
+		t.Fatal("expected view to contain [plugin/example] badge")
+	}
+	if !strings.Contains(view, "a toggle all") {
+		t.Fatal("expected view to contain 'a toggle all' in footer")
+	}
+
+	// Press 'a' to toggle all on
+	updated, _ := selModel.Update(tea.KeyMsg{Runes: []rune("a"), Type: tea.KeyRunes})
+	m := updated.(componentSelectorModel)
+	for i, it := range m.items {
+		if !it.Selected {
+			t.Fatalf("expected item %d to be selected after 'a'", i)
+		}
+	}
+
+	// Press 'a' again to toggle all off
+	updated, _ = m.Update(tea.KeyMsg{Runes: []rune("a"), Type: tea.KeyRunes})
+	m = updated.(componentSelectorModel)
+	for i, it := range m.items {
+		if it.Selected {
+			t.Fatalf("expected item %d to be unselected after second 'a'", i)
+		}
 	}
 }

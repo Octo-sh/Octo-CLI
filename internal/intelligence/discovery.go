@@ -82,6 +82,38 @@ func discoverAllComponents(root string, rootInfo DetectedProject, services []Ser
 		deduped = append(deduped, c)
 	}
 
+	// Inherit repository-root lockfile package managers for monorepo components
+	// that do not have their own local lockfile (e.g. excalidraw-app under pnpm
+	// root, or full-stack-fastapi-template backend/frontend under uv/bun root).
+	rootNodePM := detectNodePackageManager(root)
+	hasRootNodeLock := rootNodePM != "npm" && lockfile(root, rootNodePM) != ""
+	rootPythonPM := detectPythonPackageManager(root)
+	hasRootPythonLock := (rootPythonPM == "uv" || rootPythonPM == "poetry" || rootPythonPM == "pipenv") && lockfile(root, rootPythonPM) != ""
+
+	for i := range deduped {
+		compDir := root
+		if deduped[i].Path != "" && deduped[i].Path != "." {
+			compDir = filepath.Join(root, filepath.FromSlash(deduped[i].Path))
+		}
+		if deduped[i].Language == "Node" && hasRootNodeLock && deduped[i].PackageManager == "npm" && lockfile(compDir, "npm") == "" {
+			deduped[i].PackageManager = rootNodePM
+			deduped[i].Evidence = append(deduped[i].Evidence, Evidence{
+				Kind:     EvidenceLockfile,
+				Path:     lockfile(root, rootNodePM),
+				Detail:   "Component inherits workspace root lockfile package manager.",
+				Strength: 0.90,
+			})
+		} else if deduped[i].Language == "Python" && hasRootPythonLock && deduped[i].PackageManager == "pip" && lockfile(compDir, "pip") == "" {
+			deduped[i].PackageManager = rootPythonPM
+			deduped[i].Evidence = append(deduped[i].Evidence, Evidence{
+				Kind:     EvidenceLockfile,
+				Path:     lockfile(root, rootPythonPM),
+				Detail:   "Component inherits workspace root Python lockfile package manager.",
+				Strength: 0.90,
+			})
+		}
+	}
+
 	// 3. Handle root component: keep a real runnable root app, but do not offer root workspace orchestration scripts
 	if len(deduped) == 0 {
 		rootComp := Component{
@@ -1059,11 +1091,15 @@ func discoverNodeWorkspaceComponents(root string, rootInfo DetectedProject) ([]C
 			})
 		}
 
-		dependsOn := make([]string, 0)
+		depSet := make(map[string]struct{})
 		for _, dep := range pkg.dependencies {
 			if _, ok := names[dep]; ok && dep != pkg.name {
-				dependsOn = append(dependsOn, dep)
+				depSet[dep] = struct{}{}
 			}
+		}
+		dependsOn := make([]string, 0, len(depSet))
+		for dep := range depSet {
+			dependsOn = append(dependsOn, dep)
 		}
 		sort.Strings(dependsOn)
 
@@ -1153,11 +1189,15 @@ func discoverGoWorkspaceComponents(root string, rootInfo DetectedProject) ([]Com
 			Strength: 0.90,
 		}}
 
-		dependsOn := make([]string, 0)
+		depSet := make(map[string]struct{})
 		for _, dep := range pkg.dependencies {
 			if _, ok := names[dep]; ok && dep != pkg.name {
-				dependsOn = append(dependsOn, dep)
+				depSet[dep] = struct{}{}
 			}
+		}
+		dependsOn := make([]string, 0, len(depSet))
+		for dep := range depSet {
+			dependsOn = append(dependsOn, dep)
 		}
 		sort.Strings(dependsOn)
 
@@ -1245,9 +1285,8 @@ func goPackageMetadata(path string) (string, []string, error) {
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) >= 2 && fields[0] == "module" {
-			parts := strings.Split(fields[1], "/")
-			if len(parts) > 0 && parts[len(parts)-1] != "" {
-				name = parts[len(parts)-1]
+			if modName := goModuleBaseName(fields[1]); modName != "" {
+				name = modName
 			}
 		}
 		if len(fields) >= 2 && fields[0] == "require" {
@@ -1339,11 +1378,15 @@ func discoverCargoWorkspaceComponents(root string, rootInfo DetectedProject) ([]
 			Strength: 0.90,
 		}}
 
-		dependsOn := make([]string, 0)
+		depSet := make(map[string]struct{})
 		for _, dep := range pkg.dependencies {
 			if _, ok := names[dep]; ok && dep != pkg.name {
-				dependsOn = append(dependsOn, dep)
+				depSet[dep] = struct{}{}
 			}
+		}
+		dependsOn := make([]string, 0, len(depSet))
+		for dep := range depSet {
+			dependsOn = append(dependsOn, dep)
 		}
 		sort.Strings(dependsOn)
 
@@ -1611,15 +1654,19 @@ func nodePackageMetadata(path string) (string, []string, error) {
 	}
 
 	name, _ := pkg["name"].(string)
-	deps := make([]string, 0)
+	depsSet := make(map[string]struct{})
 	for _, field := range []string{"dependencies", "devDependencies", "optionalDependencies"} {
 		values, _ := pkg[field].(map[string]interface{})
 		for dep, rawVersion := range values {
 			version, _ := rawVersion.(string)
 			if strings.HasPrefix(version, "workspace:") || version == "*" {
-				deps = append(deps, dep)
+				depsSet[dep] = struct{}{}
 			}
 		}
+	}
+	deps := make([]string, 0, len(depsSet))
+	for dep := range depsSet {
+		deps = append(deps, dep)
 	}
 	sort.Strings(deps)
 	return name, deps, nil
@@ -1650,4 +1697,60 @@ func relativePath(root, path string) string {
 		return filepath.ToSlash(path)
 	}
 	return filepath.ToSlash(rel)
+}
+
+// IsAuxiliaryPath returns true if the component path represents an auxiliary subsystem
+// (such as examples, plugins, documentation, websites, benchmarks, e2e tests, or templates).
+func IsAuxiliaryPath(path string) bool {
+	if path == "" || path == "." {
+		return false
+	}
+	clean := filepath.ToSlash(filepath.Clean(path))
+	parts := strings.Split(clean, "/")
+	for _, part := range parts {
+		lower := strings.ToLower(part)
+		switch lower {
+		case "examples", "example",
+			"plugins", "plugin",
+			"docs", "doc", "documentation",
+			"website", "site",
+			"benchmarks", "benchmark",
+			"e2e", "e2e-tests", "load-tests", "tests", "test",
+			"templates", "template",
+			"scripts", "tools", "tooling",
+			"samples", "sample",
+			"demos", "demo",
+			"fixtures", "testdata",
+			"integrations", "integration", "extensions", "extension", "app-store":
+			return true
+		}
+	}
+	return false
+}
+
+// IsAuxiliaryComponent determines if a component is an auxiliary module
+// (e.g., example, plugin, doc, template, test, tooling, or library-only package).
+func IsAuxiliaryComponent(comp Component) bool {
+	if comp.IsAuxiliary {
+		return true
+	}
+	if IsAuxiliaryPath(comp.Path) {
+		return true
+	}
+	nameLower := strings.ToLower(comp.Name)
+	if comp.Path != "" && comp.Path != "." {
+		if strings.HasSuffix(nameLower, "-example") || strings.HasPrefix(nameLower, "example-") ||
+			strings.HasSuffix(nameLower, "-demo") || strings.HasPrefix(nameLower, "demo-") ||
+			strings.HasSuffix(nameLower, "-template") || strings.HasPrefix(nameLower, "template-") ||
+			strings.HasSuffix(nameLower, "-plugin") || strings.HasPrefix(nameLower, "plugin-") ||
+			strings.Contains(nameLower, "releaser") || strings.Contains(nameLower, "load-tests") ||
+			strings.Contains(nameLower, "e2e-tests") {
+			return true
+		}
+		clean := filepath.ToSlash(filepath.Clean(comp.Path))
+		if strings.HasPrefix(clean, "packages/") && comp.Role == "library" {
+			return true
+		}
+	}
+	return false
 }
