@@ -9,11 +9,15 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   macos-smoke:
     name: macOS run smoke (macos-latest)
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4

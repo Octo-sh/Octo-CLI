@@ -99,6 +99,10 @@ func DefaultTools() []Tool {
 						Type:        "boolean",
 						Description: "Run all detected runnable targets without selection.",
 					},
+					"log_dir": {
+						Type:        "string",
+						Description: "Optional custom directory for persistent process logs (default: OS temp directory).",
+					},
 				},
 			},
 		},
@@ -392,10 +396,15 @@ func handleRunAndVerify(ctx context.Context, args map[string]interface{}) (CallT
 	}
 
 	sandbox, _ := args["sandbox"].(bool)
+	var logDir string
+	if ld, ok := args["log_dir"].(string); ok && ld != "" {
+		logDir = ld
+	}
 	opts := intelligence.ExecutionOptions{
 		Detach:  detach,
 		Silent:  true,
 		Sandbox: sandbox,
+		LogDir:  logDir,
 		// Record the lock at the same verified-startup checkpoint as the CLI.
 		// A persistence failure fails the run instead of being swallowed.
 		OnVerifiedStartup: func(rep intelligence.ExecutionReport) error {

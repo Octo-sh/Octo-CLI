@@ -82,6 +82,7 @@ type Component struct {
 	Evidence []Evidence `json:"evidence,omitempty" yaml:"evidence,omitempty"`
 	Role string `json:"role,omitempty" yaml:"role,omitempty"`
 	NonRunnableReason string `json:"non_runnable_reason,omitempty" yaml:"non_runnable_reason,omitempty"`
+	IsAuxiliary bool `json:"is_auxiliary,omitempty" yaml:"is_auxiliary,omitempty"`
 }
 
 type EnvironmentVariable struct {

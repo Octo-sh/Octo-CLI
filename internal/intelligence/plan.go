@@ -63,6 +63,9 @@ type DeterministicPlanner struct {
 
 // Plan creates a stable execution graph from the currently known components.
 func (d DeterministicPlanner) Plan(ctx context.Context, model ProjectModel) (ExecutionPlan, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := ctx.Err(); err != nil {
 		return ExecutionPlan{}, err
 	}

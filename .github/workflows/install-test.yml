@@ -15,10 +15,15 @@ on:
         description: 'Release tag to test (e.g. v1.2.3). Required.'
         required: true
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   resolve-tag:
     name: Resolve Release Tag
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     outputs:
       tag: ${{ steps.get-tag.outputs.tag }}
@@ -49,6 +54,7 @@ jobs:
     name: Script Install (${{ matrix.os }})
     needs: resolve-tag
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -96,6 +102,7 @@ jobs:
     name: Homebrew Install (macos-latest)
     needs: resolve-tag
     runs-on: macos-latest
+    timeout-minutes: 15
     env:
       TAG: ${{ needs.resolve-tag.outputs.tag }}
     steps:
@@ -120,6 +127,7 @@ jobs:
     name: Scoop Install (windows-latest)
     needs: resolve-tag
     runs-on: windows-latest
+    timeout-minutes: 15
     env:
       TAG: ${{ needs.resolve-tag.outputs.tag }}
     steps:
@@ -152,6 +160,7 @@ jobs:
     name: Action Release Install (${{ matrix.os }})
     needs: resolve-tag
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

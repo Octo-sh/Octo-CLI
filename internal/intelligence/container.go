@@ -99,29 +99,44 @@ func (a ContainerAdapter) Start(ctx context.Context, step ExecutionStep, env Res
 		cmd.Dir = a.Root
 	}
 
-	workDir := a.Root
-	if workDir == "" {
-		workDir = "."
+	logDir := getLogDir(ctx)
+	if logDir == "" {
+		root := a.Root
+		if root == "" {
+			root = "."
+		}
+		logDir = DefaultLogDir(root)
 	}
-	logDir := filepath.Join(workDir, ".octo", "logs")
 	_ = os.MkdirAll(logDir, 0o755)
 	logName := step.Component
 	if logName == "" {
 		logName = "container-process"
 	}
-	logFile, err := os.OpenFile(filepath.Join(logDir, logName+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err == nil {
-		cmd.Stdout = logFile
-		cmd.Stderr = logFile
-	} else if isSilentExecution(ctx) {
-		cmd.Stdout = io.Discard
-		cmd.Stderr = io.Discard
+	logFilePath := filepath.Join(logDir, logName+".log")
+
+	tail := newTailBuffer(64 * 1024)
+	var stdoutW, stderrW io.Writer
+	if isSilentExecution(ctx) {
+		stdoutW = tail
+		stderrW = tail
 	} else {
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
+		stdoutW = io.MultiWriter(os.Stdout, tail)
+		stderrW = io.MultiWriter(os.Stderr, tail)
+	}
+
+	logFile, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err == nil {
+		cmd.Stdout = io.MultiWriter(logFile, stdoutW)
+		cmd.Stderr = io.MultiWriter(logFile, stderrW)
+	} else {
+		cmd.Stdout = stdoutW
+		cmd.Stderr = stderrW
 	}
 
 	if err := cmd.Start(); err != nil {
+		if logFile != nil {
+			_ = logFile.Close()
+		}
 		return nil, fmt.Errorf("containerized step %q failed to start: %w", step.ID, err)
 	}
 
@@ -129,6 +144,9 @@ func (a ContainerAdapter) Start(ctx context.Context, step ExecutionStep, env Res
 		engine:        a.Engine,
 		containerName: containerName,
 		cmd:           cmd,
+		logFile:       logFile,
+		logPath:       logFilePath,
+		tailBuf:       tail,
 	}, nil
 }
 
@@ -235,9 +253,54 @@ type containerProcess struct {
 	engine        string
 	containerName string
 	cmd           *exec.Cmd
+	logFile       *os.File
+	logPath       string
+	tailBuf       *tailBuffer
+}
+
+func (p *containerProcess) LogPath() string {
+	return p.logPath
+}
+
+func (p *containerProcess) LastOutput() string {
+	if p.tailBuf != nil {
+		if out := p.tailBuf.LastLines(5); out != "" {
+			return out
+		}
+	}
+	if p.logPath == "" {
+		return ""
+	}
+	data, err := os.ReadFile(p.logPath)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(string(data), "\r\n"), "\n")
+	if len(lines) > 5 {
+		lines = lines[len(lines)-5:]
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+func (p *containerProcess) Output() string {
+	if p.tailBuf != nil {
+		if s := p.tailBuf.String(); s != "" {
+			return s
+		}
+	}
+	if p.logPath != "" {
+		data, _ := os.ReadFile(p.logPath)
+		return string(data)
+	}
+	return ""
 }
 
 func (p *containerProcess) Wait() error {
+	defer func() {
+		if p.logFile != nil {
+			_ = p.logFile.Close()
+		}
+	}()
 	if p.cmd != nil {
 		_ = p.cmd.Wait()
 	}
@@ -250,6 +313,9 @@ func (p *containerProcess) Stop() error {
 }
 
 func (p *containerProcess) GracefulStop(timeout time.Duration) error {
+	if p.logFile != nil {
+		_ = p.logFile.Close()
+	}
 	secs := int(timeout.Seconds())
 	if secs <= 0 {
 		secs = 2

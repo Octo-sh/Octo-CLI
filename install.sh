@@ -170,6 +170,14 @@ fi
 cp "${TMP_DIR}/octo" "${TARGET_DIR}/octo"
 chmod 755 "${TARGET_DIR}/octo"
 
+# On macOS, clear extended attributes and ad-hoc sign to satisfy Gatekeeper/AMFI
+if [ "$OS" = "darwin" ]; then
+  xattr -c "${TARGET_DIR}/octo" 2>/dev/null || true
+  if command -v codesign >/dev/null 2>&1; then
+    codesign --force --sign - "${TARGET_DIR}/octo" >/dev/null 2>&1 || true
+  fi
+fi
+
 echo "==> Successfully installed Octo CLI ${TAG} to ${TARGET_DIR}/octo"
 
 # 9. Verify PATH Presence

@@ -84,6 +84,7 @@ func BuildTopologyGraph(model ProjectModel) (TopologyGraph, error) {
 		}
 	}
 
+	edgeKeys := make(map[string]struct{})
 	addEdge := func(from, to string, kind RelationshipKind, confidence float64, evidence []Evidence) error {
 		if _, ok := ids[from]; !ok {
 			return fmt.Errorf("topology relationship references unknown source %q", from)
@@ -91,6 +92,11 @@ func BuildTopologyGraph(model ProjectModel) (TopologyGraph, error) {
 		if _, ok := ids[to]; !ok {
 			return fmt.Errorf("topology relationship references unknown target %q", to)
 		}
+		key := from + "->" + to + ":" + string(kind)
+		if _, exists := edgeKeys[key]; exists {
+			return nil
+		}
+		edgeKeys[key] = struct{}{}
 		graph.Edges = append(graph.Edges, TopologyEdge{
 			From: from, To: to, Kind: kind,
 			Confidence: confidence, Evidence: evidence,

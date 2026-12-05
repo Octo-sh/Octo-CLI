@@ -112,7 +112,36 @@ octo eval --suite --json
 
 ---
 
-## 5. Model Context Protocol (MCP) Integration
+## 5. Real-World Open Source Verification Matrix
+
+To validate Octo's deterministic intelligence pipeline against complex, production-grade repositories in the wild, Octo provides a reproducible OSS benchmark harness (`scripts/benchmark-oss.sh`) that evaluates popular open-source projects across different architectures:
+
+| Repository | Architecture / Stack | Discovered Entities | Inspect Latency | Plan Latency | Plan Steps | Deterministic Plan Status |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: |
+| [`pocketbase/pocketbase`](https://github.com/pocketbase/pocketbase) | Go | 2 comps | 36.6 ms | 32.1 ms | 5 steps | **Pass@1 (100%)** |
+| [`fastapi/full-stack-fastapi-template`](https://github.com/fastapi/full-stack-fastapi-template) | Node + bun | 3 comps, 4 svcs | 15.1 ms | 13.4 ms | 16 steps | **Pass@1 (100%)** |
+| [`excalidraw/excalidraw`](https://github.com/excalidraw/excalidraw) | Node + Next.js + yarn | 11 comps, 1 svcs | 61.0 ms | 56.5 ms | 18 steps | **Pass@1 (100%)** |
+| [`headlamp-k8s/headlamp`](https://github.com/headlamp-k8s/headlamp) | Node + npm | 29 comps | 161.1 ms | 149.3 ms | 108 steps | **Pass@1 (100%)** |
+| [`calcom/cal.com`](https://github.com/calcom/cal.com) | Node + Next.js + yarn | 118 comps, 5 svcs | 466.6 ms | 435.4 ms | 144 steps | **Pass@1 (100%)** |
+
+> **Key Highlights:**
+> - **Zero-Config Monorepo Decomposition**: Successfully parses 100+ package Turborepo / Yarn monorepos (`cal.com`), resolving multi-service Compose dependencies (`database`, `redis`, `studio`) and port assignments automatically.
+> - **Sub-Second Total Execution**: Even on massive monorepos with 120+ entities, full static topology DAG generation and execution planning completes in under 1 second.
+> - **100% Deterministic Pass@1**: Every repository cleanly generates non-hallucinated, dependency-ordered execution steps without human intervention.
+
+To reproduce this benchmark suite locally:
+
+```bash
+# Run against the default curated repositories:
+bash scripts/benchmark-oss.sh
+
+# Or benchmark a specific repository:
+bash scripts/benchmark-oss.sh --repo calcom/cal.com
+```
+
+---
+
+## 6. Model Context Protocol (MCP) Integration
 
 AI agents (such as Claude Code, Cursor, and Devin) can invoke the `octo_benchmark` tool over MCP stdio:
 

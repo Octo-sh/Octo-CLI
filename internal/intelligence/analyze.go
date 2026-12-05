@@ -98,9 +98,11 @@ func Analyze(path string) (ProjectModel, error) {
       m.Components[i].Role = "library"
       m.Components[i].NonRunnableReason = "workspace library without executable entry point"
       m.Components[i].RunCommand = ""
+      m.Components[i].IsAuxiliary = IsAuxiliaryComponent(m.Components[i])
       continue
     }
     m.Components[i].Role = "application"
+    m.Components[i].IsAuxiliary = IsAuxiliaryComponent(m.Components[i])
     selected, err := SelectExecutionCandidateWithProvider(context.Background(), candidates, decisionProvider)
     if err != nil {
       return ProjectModel{}, err
@@ -268,6 +270,11 @@ func detectFramework(root, lang string) string {
   }
 
   // Check declarative ecosystem registry for registered frameworks
+  if lang == "Node" {
+    // Node package.json dependencies were already checked with exact keys above;
+    // avoid substring fallbacks matching unrelated names like "i18next" -> "next".
+    return ""
+  }
   if eco, ok := DefaultEcosystemRegistry().FindEcosystem(lang); ok {
     for _, fw := range eco.Frameworks {
       for _, ind := range fw.Indicators {

@@ -25,6 +25,12 @@ var previewCmd = &cobra.Command{
 			return err
 		}
 
+		model, err = applyTargetSelectionFlags(cmd, model)
+		if err != nil {
+			return err
+		}
+		cmd.SilenceUsage = true
+
 		planner := intelligence.DeterministicPlanner{}
 		plan, err := planner.Plan(cmd.Context(), model)
 		if err != nil {
@@ -111,5 +117,6 @@ var previewCmd = &cobra.Command{
 func init() {
 	previewCmd.GroupID = "other"
 	previewCmd.Flags().BoolP("json", "j", false, "Output machine preview as JSON")
+	registerTargetSelectionFlags(previewCmd, "Preview")
 	rootCmd.AddCommand(previewCmd)
 }

@@ -303,3 +303,53 @@ func TestDiscoveryNodeRedRootAppWithTestSubdir(t *testing.T) {
 	}
 }
 
+func TestDiscoveryGoModuleVersionSuffix(t *testing.T) {
+	root := t.TempDir()
+	_ = os.WriteFile(filepath.Join(root, "go.mod"), []byte("module github.com/charmbracelet/gum/v2\n\ngo 1.25\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644)
+
+	model, err := Analyze(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model.Name != "gum" {
+		t.Fatalf("model.Name = %q, want 'gum'", model.Name)
+	}
+	if len(model.Components) != 1 || model.Components[0].Name != "gum" {
+		t.Fatalf("components = %+v, want single component named 'gum'", model.Components)
+	}
+}
+
+func TestDiscoveryInheritsRootLockfilePackageManager(t *testing.T) {
+	root := t.TempDir()
+	_ = os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"name":"stack-root","private":true}`), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "uv.lock"), []byte("version = 1\n"), 0o644)
+
+	frontendDir := filepath.Join(root, "frontend")
+	if err := os.MkdirAll(frontendDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(frontendDir, "package.json"), []byte(`{"name":"frontend","scripts":{"dev":"vite"}}`), 0o644)
+
+	backendDir := filepath.Join(root, "backend")
+	if err := os.MkdirAll(filepath.Join(backendDir, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(backendDir, "pyproject.toml"), []byte("[project]\nname = \"backend\"\ndependencies = [\"fastapi\"]\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(backendDir, "app", "main.py"), []byte("from fastapi import FastAPI\napp = FastAPI()\n"), 0o644)
+
+	model, err := Analyze(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fe := findComponent(model.Components, "frontend")
+	if fe == nil || fe.PackageManager != "pnpm" {
+		t.Fatalf("frontend = %+v, want PackageManager 'pnpm'", fe)
+	}
+	be := findComponent(model.Components, "backend")
+	if be == nil || be.PackageManager != "uv" {
+		t.Fatalf("backend = %+v, want PackageManager 'uv'", be)
+	}
+}
+

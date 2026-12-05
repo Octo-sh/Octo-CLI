@@ -54,6 +54,7 @@ type ActiveProcess struct {
 	PID       int    `json:"pid,omitempty" yaml:"pid,omitempty"`
 	Port      int    `json:"port,omitempty" yaml:"port,omitempty"`
 	Verified  bool   `json:"verified,omitempty" yaml:"verified,omitempty"`
+	LogPath   string `json:"log_path,omitempty" yaml:"log_path,omitempty"`
 }
 
 // ExecutionOptions configures execution behavior.
@@ -63,6 +64,7 @@ type ExecutionOptions struct {
 	Sandbox           bool                               `json:"sandbox" yaml:"sandbox"`
 	Args              []string                           `json:"args,omitempty" yaml:"args,omitempty"`
 	OwnedServices     []string                           `json:"owned_services,omitempty" yaml:"owned_services,omitempty"`
+	LogDir            string                             `json:"log_dir,omitempty" yaml:"log_dir,omitempty"`
 	OnVerifiedStartup func(report ExecutionReport) error `json:"-" yaml:"-"`
 }
 
@@ -101,6 +103,7 @@ type executionContextKey string
 const (
 	silentExecutionKey   executionContextKey = "octo.silent"
 	detachedExecutionKey executionContextKey = "octo.detach"
+	logDirExecutionKey   executionContextKey = "octo.logdir"
 )
 
 func withSilentExecution(ctx context.Context, silent bool) context.Context {
@@ -119,6 +122,18 @@ func withDetachedExecution(ctx context.Context, detach bool) context.Context {
 func isDetachedExecution(ctx context.Context) bool {
 	v, ok := ctx.Value(detachedExecutionKey).(bool)
 	return ok && v
+}
+
+func withLogDir(ctx context.Context, logDir string) context.Context {
+	return context.WithValue(ctx, logDirExecutionKey, logDir)
+}
+
+func getLogDir(ctx context.Context) string {
+	v, ok := ctx.Value(logDirExecutionKey).(string)
+	if ok {
+		return v
+	}
+	return ""
 }
 
 func isSandboxEnv() bool {
@@ -142,6 +157,7 @@ type ExecutionReport struct {
 	ActiveProcesses   []ActiveProcess       `json:"active_processes,omitempty" yaml:"active_processes,omitempty"`
 	OwnedServices     []string              `json:"owned_services,omitempty" yaml:"owned_services,omitempty"`
 	Notes             []string              `json:"notes,omitempty" yaml:"notes,omitempty"`
+	LogDir            string                `json:"log_dir,omitempty" yaml:"log_dir,omitempty"`
 	TeardownPerformed bool                  `json:"teardown_performed,omitempty" yaml:"teardown_performed,omitempty"`
 	VerifiedStartup   bool                  `json:"verified_startup" yaml:"verified_startup"`
 	Success           bool                  `json:"success" yaml:"success"`
@@ -320,6 +336,12 @@ var ErrProcessExitedCleanly = errors.New("process exited cleanly with code 0")
 // (e.g. late import errors, compilation failures, or immediate exit) across all port-less services.
 const portlessStabilityWindow = 3 * time.Second
 
+// startupPortWaitWindow bounds how long Octo waits for a newly started server
+// process to begin listening on its expected TCP port. verifyPortWithProcess
+// returns immediately if the process exits, so a generous window avoids killing
+// compiled/JIT servers (go run, cargo run, next dev) mid-startup.
+const startupPortWaitWindow = 20 * time.Second
+
 func verifyProcessLiveness(ctx context.Context, process RunningProcess, duration time.Duration) error {
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
@@ -340,7 +362,7 @@ func verifyProcessLiveness(ctx context.Context, process RunningProcess, duration
 					if err == nil {
 						return ErrProcessExitedCleanly
 					}
-					// shellProcess logs output to .octo/logs/<component>.log and exposes
+					// shellProcess captures output in memory and exposes
 					// it via LastOutput(). If available, include recent output so callers
 					// and failure classifiers can detect root causes (e.g. port bind conflicts).
 					var output string
@@ -444,24 +466,20 @@ func detectFatalLogError(logText string) string {
 }
 
 func readProcessLog(process RunningProcess, step ExecutionStep) string {
+	if op, ok := process.(interface{ Output() string }); ok {
+		if out := op.Output(); out != "" {
+			return out
+		}
+	}
 	var logPath string
 	if lp, ok := process.(LogAwareProcess); ok {
 		logPath = lp.LogPath()
 	}
-	if logPath == "" {
-		workDir := step.WorkDir
-		if workDir == "" {
-			workDir = "."
+	if logPath != "" {
+		data, err := os.ReadFile(logPath)
+		if err == nil && len(data) > 0 {
+			return string(data)
 		}
-		logName := step.Component
-		if logName == "" {
-			logName = "process"
-		}
-		logPath = filepath.Join(workDir, ".octo", "logs", logName+".log")
-	}
-	data, err := os.ReadFile(logPath)
-	if err == nil && len(data) > 0 {
-		return string(data)
 	}
 	if lo, ok := process.(interface{ LastOutput() string }); ok {
 		return lo.LastOutput()
@@ -491,12 +509,18 @@ func ExecutePlanReportWithOptions(ctx context.Context, model ProjectModel, plan 
 	if opts.Detach {
 		ctx = withDetachedExecution(ctx, true)
 	}
+	logDir := opts.LogDir
+	if logDir == "" {
+		logDir = DefaultLogDir(model.Root)
+	}
+	ctx = withLogDir(ctx, logDir)
 	report = ExecutionReport{
 		ProjectName: model.Name,
 		Confidence:  model.Confidence,
 		Plan:        plan,
 		Success:     false,
 		Steps:       make([]ExecutionStepResult, 0, len(plan.Steps)),
+		LogDir:      logDir,
 	}
 	var running []RunningProcess
 	ownedServicesMap := make(map[string]struct{})
@@ -624,7 +648,7 @@ func ExecutePlanReportWithOptions(ctx context.Context, model ProjectModel, plan 
 				cleanExited := false
 				stepVerified := false
 				if port > 0 {
-					if err := verifyPortWithProcess(ctx, "127.0.0.1", port, 5*time.Second, process); err != nil {
+					if err := verifyPortWithProcess(ctx, "127.0.0.1", port, startupPortWaitWindow, process); err != nil {
 						_ = process.Stop()
 						_ = process.Wait()
 						result.Status = StepFailed
@@ -767,12 +791,17 @@ func ExecutePlanReportWithOptions(ctx context.Context, model ProjectModel, plan 
 						if p, ok := process.(interface{ Pid() int }); ok {
 							pid = p.Pid()
 						}
+						var logPath string
+						if lp, ok := process.(LogAwareProcess); ok {
+							logPath = lp.LogPath()
+						}
 						report.ActiveProcesses = append(report.ActiveProcesses, ActiveProcess{
 							StepID:    id,
 							Component: attempt.Component,
 							PID:       pid,
 							Port:      port,
 							Verified:  stepVerified,
+							LogPath:   logPath,
 						})
 					}
 				}

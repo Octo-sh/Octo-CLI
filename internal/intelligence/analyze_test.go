@@ -53,3 +53,18 @@ func TestAnalyzeLeavesLibraryWithoutPrimaryRunCommand(t *testing.T) {
 		t.Fatalf("candidates=%+v, want all auxiliary candidates preserved", model.Components[0].ExecutionCandidates)
 	}
 }
+
+func TestAnalyzeDoesNotMisclassifyI18nextAsNextJS(t *testing.T) {
+	root := t.TempDir()
+	pkg := `{"name":"electron-app","scripts":{"i18n":"i18next ./src/main.ts","start":"node main.js"},"dependencies":{"electron":"^30.0.0","i18next":"^23.0.0"}}`
+	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(pkg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Analyze(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Framework != "" {
+		t.Fatalf("Framework = %q, want empty (must not match i18next as Next.js)", m.Framework)
+	}
+}

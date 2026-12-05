@@ -2,6 +2,7 @@ package intelligence
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -393,5 +394,59 @@ func TestSelectionNonInteractiveBehavior(t *testing.T) {
 	}
 	if len(resAll.SelectedComponents) != 2 {
 		t.Fatalf("expected all 2 components selected, got %d", len(resAll.SelectedComponents))
+	}
+}
+
+func TestDefaultSelectionCoreVsAuxiliaryMonorepo(t *testing.T) {
+	comps := []Component{
+		{Name: "backend", Path: "backend", RunCommand: "go run main.go", Role: "application"},
+		{Name: "frontend", Path: "frontend", RunCommand: "npm run dev", Role: "application"},
+	}
+	for i := 1; i <= 18; i++ {
+		comps = append(comps, Component{
+			Name:       fmt.Sprintf("plugin-example-%d", i),
+			Path:       fmt.Sprintf("plugins/examples/example-%d", i),
+			RunCommand: "npm start",
+			Role:       "application",
+		})
+	}
+	model := ProjectModel{Components: comps}
+	targets := AllTargets(model)
+	if len(targets) != 20 {
+		t.Fatalf("expected 20 targets, got %d", len(targets))
+	}
+
+	for _, target := range targets {
+		if target.Name == "backend" || target.Name == "frontend" {
+			if !target.IsCore || target.IsAuxiliary {
+				t.Errorf("expected %s to be Core and not Auxiliary (IsCore=%v, IsAuxiliary=%v)", target.Name, target.IsCore, target.IsAuxiliary)
+			}
+		} else {
+			if target.IsCore || !target.IsAuxiliary {
+				t.Errorf("expected %s to be Auxiliary and not Core (IsCore=%v, IsAuxiliary=%v)", target.Name, target.IsCore, target.IsAuxiliary)
+			}
+		}
+	}
+
+	selected := DefaultSelectedTargets(model)
+	if len(selected) != 2 {
+		t.Fatalf("expected 2 selected targets, got %d", len(selected))
+	}
+
+	selectedNames := map[string]bool{selected[0].Name: true, selected[1].Name: true}
+	if !selectedNames["backend"] || !selectedNames["frontend"] {
+		t.Fatalf("expected backend and frontend to be selected, got %v", selectedNames)
+	}
+
+	// When <= 3 components, all runnable targets are selected even if some are auxiliary
+	smallModel := ProjectModel{
+		Components: []Component{
+			{Name: "core-app", Path: "app", RunCommand: "npm start", Role: "application"},
+			{Name: "plugin-demo", Path: "plugins/demo", RunCommand: "npm start", Role: "application"},
+		},
+	}
+	smallSelected := DefaultSelectedTargets(smallModel)
+	if len(smallSelected) != 2 {
+		t.Fatalf("expected all 2 targets selected when total runnable <= 3, got %d", len(smallSelected))
 	}
 }
