@@ -206,19 +206,15 @@ claude mcp add octo -- octo mcp
 }
 ```
 
-### Available Agent Tools
+### Available Agent Tools (v2.0.0)
 
 | Tool | Purpose | Description & Capabilities |
 | :--- | :--- | :--- |
-| `octo_inspect` | Technology Inspection | Analyzes repository languages, frameworks, runtime versions, package managers, and component models. |
-| `octo_topology` | Unified Dependency Graph | Returns nodes, execution edges, components, services, and cross-service environment bindings (`ResolveEnvironmentBindings`). |
-| `octo_plan` | Deterministic Planning | Returns multi-step plan (`steps`, `ports`, `environment`) plus explainable `decisions` trace without mutating machine state. |
-| `octo_preview` | Pre-Execution Assessment | Projects filesystem mutations, network port reservations, and spawned processes before running commands. |
-| `octo_env_check` | Environment Validation | Reports required vs. missing environment variables from template definitions, critical missing secrets, and cross-service bindings. (`octo_env` is available as a backwards-compatible alias). |
-| `octo_verify` | Runtime State Verification | Validates live listening ports and healthchecks. Returns structured root-cause diagnostics (`error_code`, `root_cause`, `suggested_fix`) on failure. |
-| `octo_run_and_verify` | Safe Execution & Smoke Checks | Executes repository plan with verified startup checks. Supports detached background mode (`detach: true`), sandboxing (`sandbox: true`), bounded timeouts, and strict process-group teardown. |
-| `octo_diagnose` | Root-Cause Analysis | Explains the exact evidence behind decisions and provides actionable remediation steps for errors. |
-| `octo_benchmark` | Agent Benchmark Metrics | Evaluates autonomous agent pass@1, hallucination rate, and execution readiness across repositories or standard benchmark suites. |
+| `octo_inspect` | Technology Inspection | Analyzes repository languages, frameworks, runtime versions, package managers, services, and component models. |
+| `octo_run_and_verify` | Safe Execution & Verification | Executes repository plan in dependency order with verified startup health checks. Supports `detach: true`, `sandbox: true`, bounded timeouts, and strict process-group teardown. |
+| `octo_diagnose` | Root-Cause Analysis | Explains the exact evidence behind decisions and analyzes execution failures without guessing commands. |
+
+> Topology, planning, environment checks, previews, verification, and benchmarking remain available via CLI subcommands (`octo graph`, `octo plan`, `octo env`, `octo preview`, `octo verify`, `octo benchmark`) and the MCP resources below.
 
 ### Available MCP Resources
 

@@ -310,15 +310,11 @@ mcp_requests = [
     {"jsonrpc": "2.0", "method": "notifications/initialized"},
     {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
     {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "octo_inspect", "arguments": {"path": mcp_target}}},
-    {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "octo_topology", "arguments": {"path": mcp_target}}},
-    {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "octo_plan", "arguments": {"path": mcp_target, "only": ["component:backend"]}}},
-    {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "octo_preview", "arguments": {"path": mcp_target}}},
-    {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "octo_env_check", "arguments": {"path": mcp_target}}},
-    {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "octo_diagnose", "arguments": {"path": mcp_target}}},
+    {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "octo_diagnose", "arguments": {"path": mcp_target}}},
+    {"jsonrpc": "2.0", "id": 5, "method": "resources/read", "params": {"uri": f"octo://topology?path={mcp_target}"}},
+    {"jsonrpc": "2.0", "id": 6, "method": "resources/read", "params": {"uri": f"octo://execution-plan?path={mcp_target}"}},
+    {"jsonrpc": "2.0", "id": 7, "method": "resources/read", "params": {"uri": f"octo://env?path={mcp_target}"}},
 ]
-# Adjust selector if using smoke-app fallback
-if mcp_target.endswith("smoke-app"):
-    mcp_requests[5]["params"]["arguments"] = {"path": mcp_target}
 
 mcp_input = "\n".join(json.dumps(r) for r in mcp_requests) + "\n"
 mcp_proc = run_cmd([octo_bin, "mcp"], stdin_data=mcp_input, timeout=30)
@@ -334,12 +330,12 @@ else:
         except Exception:
             pass
     tools = [t["name"] for t in responses.get(2, {}).get("result", {}).get("tools", [])]
-    if len(tools) < 8:
-        record_fail("mcp :: tools/list", f"expected >=8 tools, got {tools}")
+    if tools != ["octo_inspect", "octo_run_and_verify", "octo_diagnose"]:
+        record_fail("mcp :: tools/list", f"expected 3 v2 tools, got {tools}")
     else:
         record_pass("mcp :: tools/list", f"{len(tools)} tools registered")
 
-    for req_id, label in [(3, "octo_inspect"), (4, "octo_topology"), (5, "octo_plan"), (6, "octo_preview"), (7, "octo_env_check"), (8, "octo_diagnose")]:
+    for req_id, label in [(3, "octo_inspect"), (4, "octo_diagnose")]:
         resp = responses.get(req_id, {})
         res = resp.get("result", {})
         if resp.get("error") or res.get("isError"):
@@ -350,6 +346,15 @@ else:
                 record_fail(f"mcp :: {label}", "empty response text")
             else:
                 record_pass(f"mcp :: {label}", f"{len(text)} bytes")
+
+    for req_id, label in [(5, "octo://topology"), (6, "octo://execution-plan"), (7, "octo://env")]:
+        resp = responses.get(req_id, {})
+        res = resp.get("result", {})
+        contents = res.get("contents", [])
+        if resp.get("error") or not contents or not contents[0].get("text"):
+            record_fail(f"mcp :: {label}", str(resp)[:220])
+        else:
+            record_pass(f"mcp :: {label}", f"{len(contents[0]['text'])} bytes")
 
 
 # ==============================================================================
