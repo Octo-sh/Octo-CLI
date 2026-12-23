@@ -4,9 +4,9 @@ author: 'Octo-sh'
 
 inputs:
   version:
-    description: 'Octo version tag to install (e.g. latest, v1.2.2, or local)'
+    description: 'Pinned Octo version tag to install (e.g. v1.3.0, or local to build from checkout)'
     required: false
-    default: 'latest'
+    default: 'v1.3.0'
   working-directory:
     description: 'Working directory to execute octo within'
     required: false
@@ -27,6 +27,11 @@ runs:
       id: octo-gate
       shell: bash
       working-directory: ${{ inputs.working-directory }}
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_ARGS: ${{ inputs.args }}
+        ACTION_DIR: ${{ github.action_path }}
       run: |
         set -euo pipefail
 
@@ -53,8 +58,7 @@ runs:
 
         echo "==> Octo CI Gate: Runner OS=${OS_NAME}, Arch=${ARCH_NAME}"
 
-        VERSION="${{ inputs.version }}"
-        ACTION_DIR="${{ github.action_path }}"
+        VERSION="$INPUT_VERSION"
         INSTALLED=false
 
         if [ "$OS_NAME" = "Windows" ]; then
@@ -80,11 +84,19 @@ runs:
             INSTALLED=true
           fi
 
-          # If go.mod exists in action checkout path and Go is available, compile from source (supports @main)
-          if [ "$INSTALLED" != "true" ] && [ -f "${ACTION_DIR}/go.mod" ] && command -v go >/dev/null 2>&1 && ([ "$VERSION" = "local" ] || [ "$VERSION" = "latest" ]); then
-            echo "==> Compiling octo from action checkout path (${ACTION_DIR})..."
-            go build -ldflags="-s -w -X main.version=local" -o "${WIN_INSTALL_DIR}/octo.exe" "${ACTION_DIR}/cmd/octo"
-            INSTALLED=true
+          # Compile from source only when version: 'local' is explicitly requested
+          if [ "$INSTALLED" != "true" ] && [ "$VERSION" = "local" ] && command -v go >/dev/null 2>&1; then
+            OCTO_SRC=""
+            if [ -d "${ACTION_DIR}/cmd/octo" ]; then
+              OCTO_SRC="${ACTION_DIR}/cmd/octo"
+            elif [ -d "./cmd/octo" ]; then
+              OCTO_SRC="./cmd/octo"
+            fi
+            if [ -n "$OCTO_SRC" ]; then
+              echo "==> Compiling octo from local source (${OCTO_SRC})..."
+              CGO_ENABLED=0 go build -ldflags="-s -w" -o "${WIN_INSTALL_DIR}/octo.exe" "$OCTO_SRC"
+              INSTALLED=true
+            fi
           fi
 
           # Otherwise install release binary via install.ps1
@@ -118,23 +130,12 @@ runs:
             fi
           fi
 
-          # Fallback: if release download failed, try local Go build if Go is available
-          if [ "$INSTALLED" != "true" ] && command -v go >/dev/null 2>&1; then
-            echo "==> Release download failed or unavailable; attempting Go build fallback..."
-            OCTO_SRC=""
-            if [ -d "${ACTION_DIR}/cmd/octo" ]; then
-              OCTO_SRC="${ACTION_DIR}/cmd/octo"
-            elif [ -d "./cmd/octo" ]; then
-              OCTO_SRC="./cmd/octo"
+          if [ "$INSTALLED" != "true" ]; then
+            if [ "$VERSION" = "local" ]; then
+              echo "::error::Could not build Octo locally (Go toolchain or cmd/octo source unavailable)."
+            else
+              echo "::error::Could not install Octo release version '${VERSION}' for Windows."
             fi
-            if [ -n "$OCTO_SRC" ]; then
-              go build -ldflags="-s -w -X main.version=local" -o "${WIN_INSTALL_DIR}/octo.exe" "$OCTO_SRC"
-              INSTALLED=true
-            fi
-          fi
-
-          if [ "$INSTALLED" != "true" ] && ! command -v octo >/dev/null 2>&1; then
-            echo "::error::Could not install Octo binary and local go build fallback was unavailable."
             exit 1
           fi
 
@@ -152,12 +153,20 @@ runs:
             INSTALLED=true
           fi
 
-          # If go.mod exists in action checkout path and Go is available, compile from source (supports @main)
-          if [ "$INSTALLED" != "true" ] && [ -f "${ACTION_DIR}/go.mod" ] && command -v go >/dev/null 2>&1 && ([ "$VERSION" = "local" ] || [ "$VERSION" = "latest" ]); then
-            echo "==> Compiling octo from action checkout path (${ACTION_DIR})..."
-            go build -ldflags="-s -w -X main.version=local" -o "${INSTALL_DIR}/octo" "${ACTION_DIR}/cmd/octo"
-            chmod +x "${INSTALL_DIR}/octo"
-            INSTALLED=true
+          # Compile from source only when version: 'local' is explicitly requested
+          if [ "$INSTALLED" != "true" ] && [ "$VERSION" = "local" ] && command -v go >/dev/null 2>&1; then
+            OCTO_SRC=""
+            if [ -d "${ACTION_DIR}/cmd/octo" ]; then
+              OCTO_SRC="${ACTION_DIR}/cmd/octo"
+            elif [ -d "./cmd/octo" ]; then
+              OCTO_SRC="./cmd/octo"
+            fi
+            if [ -n "$OCTO_SRC" ]; then
+              echo "==> Compiling octo from local source (${OCTO_SRC})..."
+              CGO_ENABLED=0 go build -ldflags="-s -w" -o "${INSTALL_DIR}/octo" "$OCTO_SRC"
+              chmod +x "${INSTALL_DIR}/octo"
+              INSTALLED=true
+            fi
           fi
 
           # Otherwise install release binary via install.sh
@@ -177,37 +186,37 @@ runs:
             fi
           fi
 
-          # Fallback: if release download failed, try local Go build if Go is available
-          if [ "$INSTALLED" != "true" ] && command -v go >/dev/null 2>&1; then
-            echo "==> Release download failed or unavailable; attempting Go build fallback..."
-            OCTO_SRC=""
-            if [ -d "${ACTION_DIR}/cmd/octo" ]; then
-              OCTO_SRC="${ACTION_DIR}/cmd/octo"
-            elif [ -d "./cmd/octo" ]; then
-              OCTO_SRC="./cmd/octo"
+          if [ "$INSTALLED" != "true" ]; then
+            if [ "$VERSION" = "local" ]; then
+              echo "::error::Could not build Octo locally (Go toolchain or cmd/octo source unavailable)."
+            else
+              echo "::error::Could not install Octo release version '${VERSION}' for ${OS_NAME}/${ARCH_NAME}."
             fi
-            if [ -n "$OCTO_SRC" ]; then
-              go build -ldflags="-s -w -X main.version=local" -o "${INSTALL_DIR}/octo" "$OCTO_SRC"
-              chmod +x "${INSTALL_DIR}/octo"
-              INSTALLED=true
-            fi
-          fi
-
-          if [ "$INSTALLED" != "true" ] && ! command -v octo >/dev/null 2>&1; then
-            echo "::error::Could not install Octo binary and local go build fallback was unavailable."
             exit 1
           fi
         fi
 
         hash -r 2>/dev/null || true
         echo "==> Installed Octo binary:"
-        octo --version
+        INSTALLED_VERSION="$(octo --version)"
+        echo "$INSTALLED_VERSION"
+        if [ "$VERSION" != "local" ] && [ "$VERSION" != "latest" ]; then
+          EXPECTED_VERSION="${VERSION#v}"
+          case "$INSTALLED_VERSION" in
+            *"$VERSION"*|*"$EXPECTED_VERSION"*) ;;
+            *)
+              echo "::error::Expected Octo version '${VERSION}', but got '${INSTALLED_VERSION}'."
+              exit 1
+              ;;
+          esac
+        fi
 
-        echo "==> Running: octo ${{ inputs.command }} ${{ inputs.args }}"
-        if [ -n "${{ inputs.args }}" ]; then
-          octo ${{ inputs.command }} ${{ inputs.args }}
+        echo "==> Running: octo ${INPUT_COMMAND} ${INPUT_ARGS}"
+        if [ -n "$INPUT_ARGS" ]; then
+          # shellcheck disable=SC2086
+          octo "$INPUT_COMMAND" $INPUT_ARGS
         else
-          octo ${{ inputs.command }}
+          octo "$INPUT_COMMAND"
         fi
 
 branding:

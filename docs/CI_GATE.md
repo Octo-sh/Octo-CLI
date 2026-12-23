@@ -4,7 +4,7 @@ Octo-CLI enables open-source maintainers and engineering teams to turn any repos
 
 ```yaml
 - name: Octo CI Smoke Gate
-  uses: octo-sh/octo-cli@v1
+  uses: Octo-sh/Octo-CLI@v1.3.0
 ```
 
 ---
@@ -41,8 +41,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Octo Smoke Gate
-        uses: octo-sh/octo-cli@v1
+        uses: Octo-sh/Octo-CLI@v1.3.0
         with:
+          version: v1.3.0
           command: verify
           args: --json
 ```
@@ -55,15 +56,15 @@ Developers and AI coding agents (Cursor, Claude Code, Windsurf) can configure Oc
 octo mcp init
 ```
 
-This connects your repository to agent tools (`octo_verify`, `octo_run_and_verify`, `octo_diagnose`) so agents catch runtime issues before opening a pull request. Adding `uses: octo-sh/octo-cli@v1` to your repository ensures CI enforces the exact same verification gate on every commit.
+This connects your repository to agent tools (`octo_verify`, `octo_run_and_verify`, `octo_diagnose`) so agents catch runtime issues before opening a pull request. Adding `uses: Octo-sh/Octo-CLI@v1.3.0` to your repository ensures CI enforces the exact same verification gate on every commit.
 
 ### Action Configuration Reference
 
-The `octo-sh/octo-cli` action works across Linux (`ubuntu-latest`), macOS (`macos-latest`), and Windows (`windows-latest`) runners:
+The `Octo-sh/Octo-CLI` action works across Linux (`ubuntu-latest`), macOS (`macos-latest`), and Windows (`windows-latest`) runners:
 
 | Input | Description | Default | Example |
 | :--- | :--- | :--- | :--- |
-| `version` | Octo release tag to install (`latest`, or specific tag like `v1.2.2`, or `local`) | `latest` | `version: v1.2.2` |
+| `version` | Pinned Octo release tag to install (`vX.Y.Z`, or `local` to build from checkout) | `v1.3.0` | `version: v1.3.0` |
 | `working-directory` | Directory to execute Octo commands within | `.` | `working-directory: services/api` |
 | `command` | Octo command to run (`verify`, `run`, `inspect`, `plan`) | `verify` | `command: verify` |
 | `args` | Additional arguments or flags passed directly to `octo` | `--json` | `args: --strict --json` |
@@ -76,7 +77,7 @@ For non-GitHub CI environments (such as GitLab CI, Bitbucket Pipelines, or Circl
 
 ```yaml
       - name: Install Octo CLI
-        run: curl -fsSL https://raw.githubusercontent.com/Octo-sh/Octo-CLI/main/install.sh | sh
+        run: curl -fsSL https://raw.githubusercontent.com/Octo-sh/Octo-CLI/v1.3.0/install.sh | OCTO_VERSION=v1.3.0 sh
 
       - name: Smoke Run & Verify Stack
         run: |
@@ -94,8 +95,9 @@ In production release pipelines or protected branch gates, enforce that all exec
 
 ```yaml
       - name: Enforce Verified Strategy Lockfile
-        uses: octo-sh/octo-cli@v1
+        uses: Octo-sh/Octo-CLI@v1.3.0
         with:
+          version: v1.3.0
           command: verify
           args: --strict
 ```

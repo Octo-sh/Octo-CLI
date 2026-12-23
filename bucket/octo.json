@@ -15,6 +15,9 @@
     "architecture": {
       "64bit": {
         "url": "https://github.com/Octo-sh/Octo-CLI/releases/download/v$version/octo_v$version_windows_amd64.zip"
+      },
+      "arm64": {
+        "url": "https://github.com/Octo-sh/Octo-CLI/releases/download/v$version/octo_v$version_windows_arm64.zip"
       }
     },
     "hash": {

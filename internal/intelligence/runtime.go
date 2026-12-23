@@ -303,6 +303,32 @@ func DefaultLogDir(root string) string {
 	return filepath.Join(os.TempDir(), "octo-logs", fmt.Sprintf("%s-%x", cleanSlug, h[:4]))
 }
 
+// sanitizeLogComponentName converts a component name (including scoped or nested
+// paths like "@org/pkg" or "apps/web") into a flat, traversal-safe filename stem.
+func sanitizeLogComponentName(name, fallback string) string {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return fallback
+	}
+	var b strings.Builder
+	lastHyphen := false
+	for _, r := range trimmed {
+		isSafe := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_'
+		if isSafe {
+			b.WriteRune(r)
+			lastHyphen = false
+		} else if !lastHyphen && b.Len() > 0 {
+			b.WriteByte('-')
+			lastHyphen = true
+		}
+	}
+	clean := strings.Trim(b.String(), "-_")
+	if clean == "" {
+		return fallback
+	}
+	return clean
+}
+
 func (ShellAdapter) Start(ctx context.Context, step ExecutionStep, env ResolvedEnvironment) (RunningProcess, error) {
 	if step.Command == "" {
 		return nil, fmt.Errorf("step %q has no command", step.ID)
@@ -315,10 +341,11 @@ func (ShellAdapter) Start(ctx context.Context, step ExecutionStep, env ResolvedE
 	stepEnv := env.ForStep(step)
 	cmd.Env = mergedEnvironmentWithStep(stepEnv.Values, step.Environment)
 
-	logName := step.Component
-	if logName == "" {
-		logName = "process"
+	rawName := strings.TrimSpace(step.Component)
+	if rawName == "" {
+		rawName = "process"
 	}
+	logName := sanitizeLogComponentName(rawName, "process")
 
 	tail := newTailBuffer(64 * 1024)
 
@@ -327,7 +354,7 @@ func (ShellAdapter) Start(ctx context.Context, step ExecutionStep, env ResolvedE
 		stdoutW = tail
 		stderrW = tail
 	} else {
-		pfx := fmt.Sprintf("[%s] ", logName)
+		pfx := fmt.Sprintf("[%s] ", rawName)
 		pw := &prefixWriter{writer: os.Stdout, prefix: pfx}
 		stdoutW = io.MultiWriter(pw, tail)
 		stderrW = io.MultiWriter(pw, tail)
@@ -341,10 +368,10 @@ func (ShellAdapter) Start(ctx context.Context, step ExecutionStep, env ResolvedE
 		}
 		logDir = DefaultLogDir(root)
 	}
-	_ = os.MkdirAll(logDir, 0o755)
+	_ = os.MkdirAll(logDir, 0o700)
 
 	logFilePath := filepath.Join(logDir, logName+".log")
-	logFile, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	logFile, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err == nil {
 		cmd.Stdout = io.MultiWriter(logFile, stdoutW)
 		cmd.Stderr = io.MultiWriter(logFile, stderrW)

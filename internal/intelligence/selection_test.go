@@ -450,3 +450,24 @@ func TestDefaultSelectionCoreVsAuxiliaryMonorepo(t *testing.T) {
 		t.Fatalf("expected all 2 targets selected when total runnable <= 3, got %d", len(smallSelected))
 	}
 }
+
+func TestAuxiliaryServiceNameIgnoresLatestAndDockerSubstrings(t *testing.T) {
+	if isAuxiliaryServiceName("postgres", "postgres:latest") {
+		t.Fatal("postgres:latest should not be classified as auxiliary")
+	}
+	if isAuxiliaryServiceName("redis", "redis:latest") {
+		t.Fatal("redis:latest should not be classified as auxiliary")
+	}
+	if isAuxiliaryServiceName("docker-proxy", "docker:latest") {
+		t.Fatal("docker-proxy should not be classified as auxiliary")
+	}
+	if !isAuxiliaryServiceName("docs", "squidfunk/mkdocs-material:latest") {
+		t.Fatal("docs service should be classified as auxiliary")
+	}
+	if !isAuxiliaryServiceName("e2e-tests", "node:20-alpine") {
+		t.Fatal("e2e-tests service should be classified as auxiliary")
+	}
+	if !isAuxiliaryServiceName("seed", "ghcr.io/org/examples:1.0") {
+		t.Fatal("examples image should be classified as auxiliary")
+	}
+}

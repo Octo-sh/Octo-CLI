@@ -70,9 +70,6 @@ func init() {
 	runCmd.Flags().BoolP("json", "j", false, "Output the ExecutionReport as JSON")
 	runCmd.Flags().String("log-dir", "", "Custom directory for process log files (default: OS temp directory)")
 	runCmd.Flags().Bool("dry-run", false, "Preview machine changes, ports, and execution impact without running (alias for octo preview)")
-
-	_ = runCmd.Flags().MarkHidden("only")
-	_ = runCmd.Flags().MarkHidden("all")
 }
 
 func runRun(cmd *cobra.Command, args []string) error {

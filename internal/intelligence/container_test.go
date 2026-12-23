@@ -188,3 +188,22 @@ func (m *mockSandboxedAdapter) Start(_ context.Context, _ ExecutionStep, _ Resol
 	m.executed = true
 	return &mockRunningProcess{pid: 999}, nil
 }
+
+func TestGenerateContainerNameSanitizesScopedPackages(t *testing.T) {
+	for _, comp := range []string{"@calcom/web", "apps/web", "../../evil.name"} {
+		name := generateContainerName(comp, "start")
+		if strings.ContainsAny(name, "@/. \\") {
+			t.Fatalf("generateContainerName(%q) produced invalid container name %q", comp, name)
+		}
+		if !strings.HasPrefix(name, "octo-") {
+			t.Fatalf("expected octo- prefix, got %q", name)
+		}
+	}
+}
+
+func TestContainerProcessIsAliveHandlesExitedStart(t *testing.T) {
+	p := &containerProcess{}
+	if p.IsAlive() {
+		t.Fatal("expected nil cmd containerProcess not to be alive")
+	}
+}

@@ -156,6 +156,174 @@ jobs:
               exit 1
           }
 
+  go-install-test:
+    name: Go Install (${{ matrix.os }})
+    needs: resolve-tag
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+          - os: ubuntu-latest
+          - os: windows-latest
+    env:
+      TAG: ${{ needs.resolve-tag.outputs.tag }}
+    steps:
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+
+      - name: Install via go install and verify version (macOS/Linux)
+        if: runner.os != 'Windows'
+        run: |
+          GOPROXY=direct go install "github.com/Octo-sh/Octo-CLI/cmd/octo@${TAG}"
+          GOBIN_DIR="$(go env GOPATH)/bin"
+          export PATH="${GOBIN_DIR}:$PATH"
+          VERSION_OUTPUT="$(octo --version)"
+          echo "octo --version output: $VERSION_OUTPUT"
+          TAG_CLEAN="${TAG#v}"
+          if [[ "$VERSION_OUTPUT" != *"$TAG"* && "$VERSION_OUTPUT" != *"$TAG_CLEAN"* ]]; then
+            echo "Error: Version mismatch! Expected '$TAG' (or '$TAG_CLEAN'), got: '$VERSION_OUTPUT'" >&2
+            exit 1
+          fi
+
+      - name: Install via go install and verify version (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:GOPROXY = "direct"
+          go install "github.com/Octo-sh/Octo-CLI/cmd/octo@$($env:TAG)"
+          $goBin = Join-Path (go env GOPATH) "bin"
+          $env:Path = "$goBin;$env:Path"
+          $versionOutput = octo --version
+          Write-Host "octo --version output: $versionOutput"
+          $cleanTag = $env:TAG.TrimStart('v')
+          if ($versionOutput -notmatch [regex]::Escape($env:TAG) -and $versionOutput -notmatch [regex]::Escape($cleanTag)) {
+              Write-Error "Error: Version mismatch! Expected '$($env:TAG)' (or '$cleanTag'), got: '$versionOutput'"
+              exit 1
+          }
+
+  archive-test:
+    name: Manual Release Archives (${{ matrix.os }})
+    needs: resolve-tag
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            archive: darwin_arm64.tar.gz
+            verify_all: true
+          - os: macos-15-intel
+            archive: darwin_amd64.tar.gz
+            verify_all: false
+          - os: ubuntu-latest
+            archive: linux_amd64.tar.gz
+            verify_all: true
+          - os: windows-latest
+            archive: windows_amd64.zip
+            verify_all: false
+    env:
+      TAG: ${{ needs.resolve-tag.outputs.tag }}
+      ARCHIVE_SUFFIX: ${{ matrix.archive }}
+      VERIFY_ALL: ${{ matrix.verify_all }}
+    steps:
+      - name: Verify archive checksum and execute binary (macOS/Linux)
+        if: runner.os != 'Windows'
+        run: |
+          BASE_URL="https://github.com/Octo-sh/Octo-CLI/releases/download/${TAG}"
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          curl -fsSL "${BASE_URL}/checksums.txt" -o "${TMP_DIR}/checksums.txt"
+
+          verify_sha() {
+            local file="$1"
+            local expected actual
+            expected="$(awk -v target="$file" '$2 == target || $2 == ("*" target) {print $1; exit}' "${TMP_DIR}/checksums.txt")"
+            if [ -z "$expected" ]; then
+              echo "Error: Missing checksum entry for ${file}" >&2
+              exit 1
+            fi
+            if command -v sha256sum >/dev/null 2>&1; then
+              actual="$(sha256sum "${TMP_DIR}/${file}" | awk '{print $1}')"
+            else
+              actual="$(shasum -a 256 "${TMP_DIR}/${file}" | awk '{print $1}')"
+            fi
+            if [ "$actual" != "$expected" ]; then
+              echo "Error: SHA-256 mismatch for ${file}: expected ${expected}, got ${actual}" >&2
+              exit 1
+            fi
+          }
+
+          if [ "$VERIFY_ALL" = "true" ]; then
+            for suffix in darwin_arm64.tar.gz darwin_amd64.tar.gz linux_amd64.tar.gz linux_arm64.tar.gz windows_amd64.zip windows_arm64.zip; do
+              archive="octo_${TAG}_${suffix}"
+              curl -fsSL "${BASE_URL}/${archive}" -o "${TMP_DIR}/${archive}"
+              verify_sha "$archive"
+              case "$suffix" in
+                *.zip) unzip -l "${TMP_DIR}/${archive}" | grep -q "octo.exe" ;;
+                *) tar -tzf "${TMP_DIR}/${archive}" | grep -qE '(^|\./)octo$' ;;
+              esac
+            done
+          fi
+
+          NATIVE_ARCHIVE="octo_${TAG}_${ARCHIVE_SUFFIX}"
+          if [ ! -f "${TMP_DIR}/${NATIVE_ARCHIVE}" ]; then
+            curl -fsSL "${BASE_URL}/${NATIVE_ARCHIVE}" -o "${TMP_DIR}/${NATIVE_ARCHIVE}"
+            verify_sha "$NATIVE_ARCHIVE"
+          fi
+          mkdir -p "${TMP_DIR}/bin"
+          tar -xzf "${TMP_DIR}/${NATIVE_ARCHIVE}" -C "${TMP_DIR}/bin"
+          chmod +x "${TMP_DIR}/bin/octo"
+          VERSION_OUTPUT="$("${TMP_DIR}/bin/octo" --version)"
+          echo "octo --version output: $VERSION_OUTPUT"
+          TAG_CLEAN="${TAG#v}"
+          if [[ "$VERSION_OUTPUT" != *"$TAG"* && "$VERSION_OUTPUT" != *"$TAG_CLEAN"* ]]; then
+            echo "Error: Version mismatch! Expected '$TAG' (or '$TAG_CLEAN'), got: '$VERSION_OUTPUT'" >&2
+            exit 1
+          fi
+
+      - name: Verify archive checksum and execute binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $baseUrl = "https://github.com/Octo-sh/Octo-CLI/releases/download/$($env:TAG)"
+          $tmpDir = Join-Path $env:RUNNER_TEMP "octo_archive_test"
+          New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+          try {
+              Invoke-WebRequest -Uri "$baseUrl/checksums.txt" -OutFile (Join-Path $tmpDir "checksums.txt") -UseBasicParsing
+              $checksumLines = Get-Content (Join-Path $tmpDir "checksums.txt")
+              foreach ($suffix in @("windows_amd64.zip", "windows_arm64.zip")) {
+                  $archive = "octo_$($env:TAG)_$suffix"
+                  $zipPath = Join-Path $tmpDir $archive
+                  Invoke-WebRequest -Uri "$baseUrl/$archive" -OutFile $zipPath -UseBasicParsing
+                  $match = $checksumLines | Where-Object {
+                      $parts = $_ -split '\s+'
+                      $parts.Length -ge 2 -and ($parts[1].TrimStart('*') -eq $archive)
+                  } | Select-Object -First 1
+                  if (-not $match) { throw "Missing checksum entry for $archive" }
+                  $expected = ($match -split '\s+')[0].Trim().ToLower()
+                  $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+                  if ($expected -ne $actual) { throw "SHA-256 mismatch for ${archive}: expected $expected, got $actual" }
+              }
+              $nativeZip = Join-Path $tmpDir "octo_$($env:TAG)_$($env:ARCHIVE_SUFFIX)"
+              $extractDir = Join-Path $tmpDir "extracted"
+              Expand-Archive -Path $nativeZip -DestinationPath $extractDir -Force
+              $versionOutput = & (Join-Path $extractDir "octo.exe") --version
+              Write-Host "octo --version output: $versionOutput"
+              $cleanTag = $env:TAG.TrimStart('v')
+              if ($versionOutput -notmatch [regex]::Escape($env:TAG) -and $versionOutput -notmatch [regex]::Escape($cleanTag)) {
+                  Write-Error "Error: Version mismatch! Expected '$($env:TAG)' (or '$cleanTag'), got: '$versionOutput'"
+                  exit 1
+              }
+          } finally {
+              Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
   action-test:
     name: Action Release Install (${{ matrix.os }})
     needs: resolve-tag
@@ -168,6 +336,8 @@ jobs:
           - os: macos-latest
           - os: ubuntu-latest
           - os: windows-latest
+    env:
+      TAG: ${{ needs.resolve-tag.outputs.tag }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -179,3 +349,26 @@ jobs:
           working-directory: test/fixtures/smoke-app
           command: verify
           args: --json
+
+      - name: Verify Action Installed Release Version (macOS/Linux)
+        if: runner.os != 'Windows'
+        run: |
+          VERSION_OUTPUT="$(octo --version)"
+          echo "octo --version output: $VERSION_OUTPUT"
+          TAG_CLEAN="${TAG#v}"
+          if [[ "$VERSION_OUTPUT" != *"$TAG"* && "$VERSION_OUTPUT" != *"$TAG_CLEAN"* ]]; then
+            echo "Error: Action did not install release '$TAG'; got '$VERSION_OUTPUT'" >&2
+            exit 1
+          fi
+
+      - name: Verify Action Installed Release Version (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $versionOutput = octo --version
+          Write-Host "octo --version output: $versionOutput"
+          $cleanTag = $env:TAG.TrimStart('v')
+          if ($versionOutput -notmatch [regex]::Escape($env:TAG) -and $versionOutput -notmatch [regex]::Escape($cleanTag)) {
+              Write-Error "Action did not install release '$($env:TAG)'; got '$versionOutput'"
+              exit 1
+          }
