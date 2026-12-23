@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     # Windows execution is experimental (steps run through `sh -c`), so it
@@ -21,7 +21,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - label: ubuntu-latest
+            os: ubuntu-latest
+          - label: macos-latest
+            os: macos-15-intel
+          - label: windows-latest
+            os: windows-latest
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -57,14 +63,20 @@ jobs:
         run: go test -race -count=1 ./...
 
   action-test:
-    name: Action Dogfood (${{ matrix.os }})
+    name: Action Dogfood (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - label: ubuntu-latest
+            os: ubuntu-latest
+          - label: macos-latest
+            os: macos-15-intel
+          - label: windows-latest
+            os: windows-latest
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
