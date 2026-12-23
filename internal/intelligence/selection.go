@@ -289,14 +289,42 @@ func isCoreComponent(name, path string) bool {
 }
 
 func isAuxiliaryServiceName(name, image string) bool {
-	lowerName := strings.ToLower(name)
-	lowerImage := strings.ToLower(image)
-	for _, aux := range []string{"doc", "docs", "example", "examples", "test", "tests", "benchmark", "benchmarks"} {
-		if lowerName == aux || strings.Contains(lowerName, aux) || strings.Contains(lowerImage, aux) {
-			return true
+	auxTokens := map[string]bool{
+		"doc": true, "docs": true, "documentation": true,
+		"example": true, "examples": true,
+		"test": true, "tests": true,
+		"benchmark": true, "benchmarks": true,
+	}
+	hasAuxToken := func(raw string) bool {
+		if raw == "" {
+			return false
+		}
+		fields := strings.FieldsFunc(strings.ToLower(raw), func(r rune) bool {
+			return r == '/' || r == '-' || r == '_' || r == '.' || r == ':'
+		})
+		for _, f := range fields {
+			trimmed := strings.TrimRight(f, "0123456789")
+			if auxTokens[f] || auxTokens[trimmed] {
+				return true
+			}
+		}
+		return false
+	}
+	if hasAuxToken(name) {
+		return true
+	}
+	// Strip image tag/digest so tags like ":latest" cannot match "test".
+	imageName := image
+	if at := strings.Index(imageName, "@"); at != -1 {
+		imageName = imageName[:at]
+	}
+	if lastColon := strings.LastIndex(imageName, ":"); lastColon != -1 {
+		lastSlash := strings.LastIndex(imageName, "/")
+		if lastColon > lastSlash {
+			imageName = imageName[:lastColon]
 		}
 	}
-	return false
+	return hasAuxToken(imageName)
 }
 
 // ResolveTargetSelector resolves a single selector string (e.g. "component:web", "service:postgres", or "web") to a TargetID.

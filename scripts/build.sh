@@ -4,14 +4,17 @@
 
 set -e
 
-VERSION=${VERSION:-"0.1.0"}
-BUILD_TIME=$(date -u '+%Y-%m-%d_%H:%M:%S')
-GIT_COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-
-echo "Building Octo CLI v${VERSION}..."
+VERSION=${VERSION:-"$(git describe --tags --exact-match 2>/dev/null || true)"}
+LDFLAGS="-s -w"
+if [ -n "$VERSION" ]; then
+  echo "Building Octo CLI ${VERSION}..."
+  LDFLAGS="${LDFLAGS} -X main.version=${VERSION#v}"
+else
+  echo "Building Octo CLI (version from Go build info)..."
+fi
 
 # Build for current platform (CGO_ENABLED=0 avoids cgo macOS Seatbelt crashes)
-CGO_ENABLED=0 go build -ldflags "-X main.version=${VERSION} -X main.buildTime=${BUILD_TIME} -X main.gitCommit=${GIT_COMMIT}" \
+CGO_ENABLED=0 go build -ldflags "${LDFLAGS}" \
     -o bin/octo ./cmd/octo
 
 echo "Build complete: bin/octo"

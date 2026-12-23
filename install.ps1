@@ -114,34 +114,45 @@ try {
         Write-Info "Downloading Octo CLI $tag for windows/$arch..."
         Invoke-WebRequest -Uri $downloadUrl -OutFile $zipPath -UseBasicParsing
 
-        # 6. Verify Checksum
+        # 6. Verify Checksum (fail-closed unless $env:OCTO_SKIP_CHECKSUM -eq '1')
         Write-Info "Verifying release checksum..."
-        $verified = $false
-        try {
-            Invoke-WebRequest -Uri $checksumUrl -OutFile $checksumPath -UseBasicParsing -ErrorAction SilentlyContinue
-            if (Test-Path $checksumPath) {
-                $checksumLines = Get-Content $checksumPath
-                $matchingLine = $checksumLines | Where-Object { $_ -match [regex]::Escape($archiveName) }
-                if ($matchingLine) {
-                    $expectedHash = ($matchingLine -split '\s+')[0].Trim().ToLower()
-                    $actualHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+        if ($env:OCTO_SKIP_CHECKSUM -eq "1") {
+            Write-Warn "OCTO_SKIP_CHECKSUM=1 set; skipping checksum verification."
+        } else {
+            $verified = $false
+            try {
+                Invoke-WebRequest -Uri $checksumUrl -OutFile $checksumPath -UseBasicParsing -ErrorAction Stop
+                if (Test-Path $checksumPath) {
+                    $checksumLines = Get-Content $checksumPath
+                    $matchingLine = $checksumLines | Where-Object {
+                        $parts = $_ -split '\s+'
+                        $parts.Length -ge 2 -and ($parts[1].TrimStart('*') -eq $archiveName)
+                    } | Select-Object -First 1
+                    if ($matchingLine) {
+                        $expectedHash = ($matchingLine -split '\s+')[0].Trim().ToLower()
+                        $actualHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
 
-                    if ($expectedHash -ne $actualHash) {
-                        Write-Failure "SHA-256 checksum mismatch for $archiveName!"
-                        Write-Failure "  Expected: $expectedHash"
-                        Write-Failure "  Actual:   $actualHash"
-                        exit 1
+                        if ($expectedHash -ne $actualHash) {
+                            Write-Failure "SHA-256 checksum mismatch for $archiveName!"
+                            Write-Failure "  Expected: $expectedHash"
+                            Write-Failure "  Actual:   $actualHash"
+                            exit 1
+                        }
+                        Write-Info "Checksum verified successfully ($actualHash)."
+                        $verified = $true
                     }
-                    Write-Info "Checksum verified successfully ($actualHash)."
-                    $verified = $true
                 }
+            } catch {
+                Write-Failure "Failed to download $checksumUrl for integrity verification: $_"
+                Write-Failure "Set `$env:OCTO_SKIP_CHECKSUM='1' only if you intentionally want to bypass verification."
+                exit 1
             }
-        } catch {
-            # Network issue retrieving checksums.txt
-        }
 
-        if (-not $verified) {
-            Write-Warn "No matching checksum entry found in release; continuing."
+            if (-not $verified) {
+                Write-Failure "No matching checksum entry found for $archiveName in $checksumUrl."
+                Write-Failure "Set `$env:OCTO_SKIP_CHECKSUM='1' only if you intentionally want to bypass verification."
+                exit 1
+            }
         }
 
         # 7. Extract Archive

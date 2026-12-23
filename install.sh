@@ -94,36 +94,45 @@ if ! curl -fsSL "$DOWNLOAD_URL" -o "${TMP_DIR}/${ARCHIVE_NAME}"; then
   exit 1
 fi
 
-# 6. Verify Checksum (if release publishes checksums.txt)
+# 6. Verify Checksum (fail-closed unless OCTO_SKIP_CHECKSUM=1)
 echo "==> Verifying release checksum..."
-if curl -fsSL "$CHECKSUMS_URL" -o "${TMP_DIR}/checksums.txt" 2>/dev/null; then
-  EXPECTED_HASH="$(grep "${ARCHIVE_NAME}" "${TMP_DIR}/checksums.txt" 2>/dev/null | awk '{print $1}' || true)"
-  if [ -n "$EXPECTED_HASH" ]; then
-    CALCULATED_HASH=""
-    if command -v sha256sum >/dev/null 2>&1; then
-      CALCULATED_HASH="$(sha256sum "${TMP_DIR}/${ARCHIVE_NAME}" | awk '{print $1}')"
-    elif command -v shasum >/dev/null 2>&1; then
-      CALCULATED_HASH="$(shasum -a 256 "${TMP_DIR}/${ARCHIVE_NAME}" | awk '{print $1}')"
-    elif command -v openssl >/dev/null 2>&1; then
-      CALCULATED_HASH="$(openssl dgst -sha256 "${TMP_DIR}/${ARCHIVE_NAME}" | awk '{print $NF}')"
-    fi
-
-    if [ -n "$CALCULATED_HASH" ]; then
-      if [ "$CALCULATED_HASH" != "$EXPECTED_HASH" ]; then
-        echo "Error: SHA-256 checksum mismatch for ${ARCHIVE_NAME}!" >&2
-        echo "  Expected: ${EXPECTED_HASH}" >&2
-        echo "  Actual:   ${CALCULATED_HASH}" >&2
-        exit 1
-      fi
-      echo "==> Checksum verified successfully."
-    else
-      echo "==> Notice: No SHA-256 tool available; skipping verification."
-    fi
-  else
-    echo "==> Notice: No entry found for ${ARCHIVE_NAME} in checksums.txt; continuing."
+SKIP_CHECKSUM="${OCTO_SKIP_CHECKSUM:-0}"
+if [ "$SKIP_CHECKSUM" = "1" ]; then
+  echo "==> Notice: OCTO_SKIP_CHECKSUM=1 set; skipping checksum verification."
+elif curl -fsSL "$CHECKSUMS_URL" -o "${TMP_DIR}/checksums.txt"; then
+  EXPECTED_HASH="$(awk -v target="${ARCHIVE_NAME}" '$2 == target || $2 == ("*" target) {print $1; exit}' "${TMP_DIR}/checksums.txt" || true)"
+  if [ -z "$EXPECTED_HASH" ]; then
+    echo "Error: No checksum entry found for ${ARCHIVE_NAME} in ${CHECKSUMS_URL}." >&2
+    echo "Set OCTO_SKIP_CHECKSUM=1 only if you intentionally want to bypass verification." >&2
+    exit 1
   fi
+
+  CALCULATED_HASH=""
+  if command -v sha256sum >/dev/null 2>&1; then
+    CALCULATED_HASH="$(sha256sum "${TMP_DIR}/${ARCHIVE_NAME}" | awk '{print $1}')"
+  elif command -v shasum >/dev/null 2>&1; then
+    CALCULATED_HASH="$(shasum -a 256 "${TMP_DIR}/${ARCHIVE_NAME}" | awk '{print $1}')"
+  elif command -v openssl >/dev/null 2>&1; then
+    CALCULATED_HASH="$(openssl dgst -sha256 "${TMP_DIR}/${ARCHIVE_NAME}" | awk '{print $NF}')"
+  fi
+
+  if [ -z "$CALCULATED_HASH" ]; then
+    echo "Error: No SHA-256 tool (sha256sum, shasum, or openssl) available to verify ${ARCHIVE_NAME}." >&2
+    echo "Set OCTO_SKIP_CHECKSUM=1 only if you intentionally want to bypass verification." >&2
+    exit 1
+  fi
+
+  if [ "$CALCULATED_HASH" != "$EXPECTED_HASH" ]; then
+    echo "Error: SHA-256 checksum mismatch for ${ARCHIVE_NAME}!" >&2
+    echo "  Expected: ${EXPECTED_HASH}" >&2
+    echo "  Actual:   ${CALCULATED_HASH}" >&2
+    exit 1
+  fi
+  echo "==> Checksum verified successfully."
 else
-  echo "==> Notice: No checksums.txt found in release ${TAG}; continuing."
+  echo "Error: Failed to download ${CHECKSUMS_URL} for integrity verification." >&2
+  echo "Set OCTO_SKIP_CHECKSUM=1 only if you intentionally want to bypass verification." >&2
+  exit 1
 fi
 
 # 7. Extract Archive

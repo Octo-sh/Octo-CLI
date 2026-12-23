@@ -10,10 +10,11 @@ import (
 )
 
 var previewCmd = &cobra.Command{
-	Use:     "preview [path]",
-	Aliases: []string{"prev", "dry-run"},
-	Short:   "Preview all machine changes, network ports, and processes before execution",
-	Args:    cobra.MaximumNArgs(1),
+	Use:          "preview [path]",
+	Aliases:      []string{"prev", "dry-run"},
+	Short:        "Preview all machine changes, network ports, and processes before execution",
+	SilenceUsage: true,
+	Args:         cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		path := "."
 		if len(args) == 1 {
@@ -29,7 +30,6 @@ var previewCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		cmd.SilenceUsage = true
 
 		planner := intelligence.DeterministicPlanner{}
 		plan, err := planner.Plan(cmd.Context(), model)

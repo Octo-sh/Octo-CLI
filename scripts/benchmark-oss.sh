@@ -10,18 +10,13 @@ CACHE_DIR="${OCTO_BENCH_CACHE:-/tmp/octo-oss-bench}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-# Locate or build octo binary
+# Locate or build a fresh CGO-disabled octo binary
 if [ -n "${OCTO_BIN:-}" ]; then
   OCTO="$OCTO_BIN"
-elif [ -x "$REPO_ROOT/bin/octo" ]; then
-  OCTO="$REPO_ROOT/bin/octo"
-elif command -v octo >/dev/null 2>&1; then
-  OCTO="$(command -v octo)"
 else
-  echo "Building octo binary..."
-  mkdir -p "$REPO_ROOT/bin"
-  go build -o "$REPO_ROOT/bin/octo" "$REPO_ROOT/cmd/octo"
-  OCTO="$REPO_ROOT/bin/octo"
+  OCTO="/tmp/octo-oss-bench-bin"
+  echo "Building octo binary (CGO_ENABLED=0) -> $OCTO..."
+  (cd "$REPO_ROOT" && CGO_ENABLED=0 go build -o "$OCTO" ./cmd/octo) || exit 1
 fi
 
 # Default curated repositories

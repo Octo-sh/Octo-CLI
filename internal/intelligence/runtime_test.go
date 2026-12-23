@@ -203,3 +203,37 @@ func TestShellAdapterStartNoRepoLogClutter(t *testing.T) {
 		}
 	}
 }
+
+func TestShellAdapterStartSanitizesScopedAndTraversalNames(t *testing.T) {
+	temp := t.TempDir()
+	logDir := t.TempDir()
+	adapter := ShellAdapter{}
+
+	for _, comp := range []string{"@calcom/web", "apps/web", "../../etc/passwd"} {
+		step := ExecutionStep{
+			ID:        "component.test.start",
+			Component: comp,
+			Command:   "echo ok",
+			WorkDir:   temp,
+			Phase:     PhaseStart,
+		}
+		ctx := withLogDir(withSilentExecution(context.Background(), true), logDir)
+		proc, err := adapter.Start(ctx, step, ResolvedEnvironment{})
+		if err != nil {
+			t.Fatalf("Start(%q) failed: %v", comp, err)
+		}
+		_ = proc.Wait()
+
+		la, ok := proc.(LogAwareProcess)
+		if !ok {
+			t.Fatalf("expected LogAwareProcess")
+		}
+		logPath := la.LogPath()
+		if filepath.Dir(logPath) != filepath.Clean(logDir) {
+			t.Fatalf("expected logPath %q directly inside %q", logPath, logDir)
+		}
+		if _, err := os.Stat(logPath); err != nil {
+			t.Fatalf("expected log file at %q: %v", logPath, err)
+		}
+	}
+}

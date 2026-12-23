@@ -64,7 +64,7 @@ The Octo execution lifecycle follows a single, deterministic pipeline with stric
 The static discovery layer inspects repository artifacts without executing code or communicating with daemons:
 
 - **Manifests & Signals**: `package.json`, `go.mod`, `go.work`, `Cargo.toml`, `pyproject.toml`, `poetry.lock`, `Gemfile`, `pom.xml`, `build.gradle`, `mix.exs`, `composer.json`, `global.json`, `Package.swift`.
-- **Ecosystem Registry**: Isolated declarative ecosystem definitions ([`EcosystemSpec`](file:///Users/harshul/Projects/Octo-CLI/internal/intelligence/ecosystems.go)) providing indicator files, package managers, port hints, and candidate rules.
+- **Ecosystem Registry**: Isolated declarative ecosystem definitions ([`EcosystemSpec`](internal/intelligence/ecosystems.go)) providing indicator files, package managers, port hints, and candidate rules.
 - **Topology DAG**: Multi-target dependency graphs with strict `depends_on` startup ordering and informational `network_reference` communication edges.
 - **Compose Service Discovery**: Purely static YAML parsing of `compose.yaml` / `docker-compose.yml` into declarative `Service` definitions (process lifecycle execution is decoupled to `ComposeAdapter` in Layer 3).
 - **Core Interface**:

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -107,11 +108,8 @@ func (a ContainerAdapter) Start(ctx context.Context, step ExecutionStep, env Res
 		}
 		logDir = DefaultLogDir(root)
 	}
-	_ = os.MkdirAll(logDir, 0o755)
-	logName := step.Component
-	if logName == "" {
-		logName = "container-process"
-	}
+	_ = os.MkdirAll(logDir, 0o700)
+	logName := sanitizeLogComponentName(step.Component, "container-process")
 	logFilePath := filepath.Join(logDir, logName+".log")
 
 	tail := newTailBuffer(64 * 1024)
@@ -124,7 +122,7 @@ func (a ContainerAdapter) Start(ctx context.Context, step ExecutionStep, env Res
 		stderrW = io.MultiWriter(os.Stderr, tail)
 	}
 
-	logFile, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	logFile, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err == nil {
 		cmd.Stdout = io.MultiWriter(logFile, stdoutW)
 		cmd.Stderr = io.MultiWriter(logFile, stderrW)
@@ -140,14 +138,21 @@ func (a ContainerAdapter) Start(ctx context.Context, step ExecutionStep, env Res
 		return nil, fmt.Errorf("containerized step %q failed to start: %w", step.ID, err)
 	}
 
-	return &containerProcess{
+	proc := &containerProcess{
 		engine:        a.Engine,
 		containerName: containerName,
 		cmd:           cmd,
 		logFile:       logFile,
 		logPath:       logFilePath,
 		tailBuf:       tail,
-	}, nil
+		startDone:     make(chan struct{}),
+	}
+	go func() {
+		proc.startErr = cmd.Wait()
+		proc.closeLog()
+		close(proc.startDone)
+	}()
+	return proc, nil
 }
 
 // BuildRunArgs compiles the command-line arguments for running the containerized step.
@@ -256,13 +261,45 @@ type containerProcess struct {
 	logFile       *os.File
 	logPath       string
 	tailBuf       *tailBuffer
+	startDone     chan struct{}
+	startErr      error
+	closeMu       sync.Mutex
+	closed        bool
+}
+
+func (p *containerProcess) closeLog() {
+	p.closeMu.Lock()
+	defer p.closeMu.Unlock()
+	if !p.closed && p.logFile != nil {
+		p.closed = true
+		_ = p.logFile.Close()
+	}
 }
 
 func (p *containerProcess) LogPath() string {
 	return p.logPath
 }
 
+func (p *containerProcess) containerLogs(tailLines int) string {
+	if p.engine == "" || p.containerName == "" {
+		return ""
+	}
+	args := []string{"logs"}
+	if tailLines > 0 {
+		args = append(args, "--tail", strconv.Itoa(tailLines))
+	}
+	args = append(args, p.containerName)
+	out, err := exec.Command(p.engine, args...).CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 func (p *containerProcess) LastOutput() string {
+	if logs := p.containerLogs(5); logs != "" {
+		return logs
+	}
 	if p.tailBuf != nil {
 		if out := p.tailBuf.LastLines(5); out != "" {
 			return out
@@ -283,6 +320,9 @@ func (p *containerProcess) LastOutput() string {
 }
 
 func (p *containerProcess) Output() string {
+	if logs := p.containerLogs(0); logs != "" {
+		return logs
+	}
 	if p.tailBuf != nil {
 		if s := p.tailBuf.String(); s != "" {
 			return s
@@ -296,13 +336,18 @@ func (p *containerProcess) Output() string {
 }
 
 func (p *containerProcess) Wait() error {
-	defer func() {
-		if p.logFile != nil {
-			_ = p.logFile.Close()
+	if p.startDone != nil {
+		<-p.startDone
+		if p.startErr != nil {
+			return p.startErr
 		}
-	}()
-	if p.cmd != nil {
-		_ = p.cmd.Wait()
+	} else {
+		defer p.closeLog()
+		if p.cmd != nil {
+			if err := p.cmd.Wait(); err != nil {
+				return err
+			}
+		}
 	}
 	cmd := exec.Command(p.engine, "wait", p.containerName)
 	return cmd.Run()
@@ -313,9 +358,6 @@ func (p *containerProcess) Stop() error {
 }
 
 func (p *containerProcess) GracefulStop(timeout time.Duration) error {
-	if p.logFile != nil {
-		_ = p.logFile.Close()
-	}
 	secs := int(timeout.Seconds())
 	if secs <= 0 {
 		secs = 2
@@ -324,6 +366,11 @@ func (p *containerProcess) GracefulStop(timeout time.Duration) error {
 	_ = cmd.Run()
 	rmCmd := exec.Command(p.engine, "rm", "-f", p.containerName)
 	_ = rmCmd.Run()
+	if p.startDone != nil {
+		<-p.startDone
+	} else {
+		p.closeLog()
+	}
 	return nil
 }
 
@@ -338,7 +385,24 @@ func (p *containerProcess) IsAlive() bool {
 	if p.cmd == nil || p.cmd.Process == nil {
 		return false
 	}
-	return true
+	if p.startDone != nil {
+		select {
+		case <-p.startDone:
+			if p.startErr != nil {
+				return false
+			}
+		default:
+			return true
+		}
+	}
+	if p.engine == "" || p.containerName == "" {
+		return false
+	}
+	out, err := exec.Command(p.engine, "inspect", "-f", "{{.State.Running}}", p.containerName).Output()
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(out)) == "true"
 }
 
 // ResolveContainerImage determines the base container image based on language and version.
@@ -419,20 +483,7 @@ func parseMajorMinorVersion(version string) string {
 }
 
 func generateContainerName(component, phase string) string {
-	clean := func(s string) string {
-		s = strings.ToLower(s)
-		s = strings.ReplaceAll(s, "/", "-")
-		s = strings.ReplaceAll(s, "_", "-")
-		s = strings.ReplaceAll(s, ".", "-")
-		return s
-	}
-	c := clean(component)
-	if c == "" {
-		c = "app"
-	}
-	p := clean(phase)
-	if p == "" {
-		p = "run"
-	}
+	c := sanitizeLogComponentName(strings.ToLower(component), "app")
+	p := sanitizeLogComponentName(strings.ToLower(phase), "run")
 	return fmt.Sprintf("octo-%s-%s-%d", c, p, time.Now().UnixNano()%1000000)
 }
