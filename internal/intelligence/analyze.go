@@ -22,6 +22,7 @@ func Analyze(path string) (ProjectModel, error) {
   }
 
   m := ProjectModel{Name: info.Name, Root: root, Language: info.Language, RuntimeVersion: runtimeVersion,
+    rustVersionIsMinimum: info.rustVersionIsMinimum,
     PackageManager: info.PackageManager, RunCommand: info.RunCommand, SetupCommand: info.SetupCommand,
     Monorepo: info.IsMonorepo, Port: info.Port, Confidence: 0.20}
 
