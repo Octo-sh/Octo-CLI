@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -844,6 +845,118 @@ func TestPortlessProcessDiscoveredPortVerified(t *testing.T) {
 	}
 	if len(report.ActiveProcesses) != 1 || !report.ActiveProcesses[0].Verified || report.ActiveProcesses[0].Port != port {
 		t.Fatalf("expected verified active process on port %d, got %+v", port, report.ActiveProcesses)
+	}
+}
+
+type mockDelayedLogProcess struct {
+	mu      sync.Mutex
+	alive   bool
+	waitErr error
+	output  string
+}
+
+func (p *mockDelayedLogProcess) Pid() int                         { return 9998 }
+func (p *mockDelayedLogProcess) Stop() error                      { return nil }
+func (p *mockDelayedLogProcess) GracefulStop(time.Duration) error { return nil }
+func (p *mockDelayedLogProcess) Wait() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.waitErr
+}
+func (p *mockDelayedLogProcess) IsAlive() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.alive
+}
+func (p *mockDelayedLogProcess) LastOutput() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.output
+}
+func (p *mockDelayedLogProcess) AppendOutput(s string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.output += s
+}
+
+func TestPortlessProcessSlowLogPortDiscovery(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	proc := &mockDelayedLogProcess{
+		alive:  true,
+		output: " * Debug mode: off\n",
+	}
+	timer := time.AfterFunc(portlessStabilityWindow+300*time.Millisecond, func() {
+		proc.AppendOutput(fmt.Sprintf(" * Running on http://127.0.0.1:%d\n", port))
+	})
+	defer timer.Stop()
+
+	model := ProjectModel{
+		Name:     "flask-demo",
+		Language: "Python",
+		Components: []Component{{
+			Name: "flask-demo", Path: ".", Language: "Python", RunCommand: ".venv/bin/python -m flask run",
+		}},
+	}
+	plan := ExecutionPlan{
+		ProjectName: "flask-demo",
+		Steps: []ExecutionStep{{
+			ID:          "component.flask-demo.start",
+			Component:   "flask-demo",
+			NodeID:      "component:flask-demo",
+			Phase:       PhaseStart,
+			Command:     ".venv/bin/python -m flask run",
+			LongRunning: true,
+			Candidates: []ExecutionCandidate{{
+				ID: "python.flask", Command: ".venv/bin/python -m flask run",
+			}},
+		}},
+	}
+
+	report := ExecutePlanReportWithOptions(
+		context.Background(),
+		model,
+		plan,
+		RuntimeResolver{adapters: []RuntimeAdapter{&mockGoStartableAdapter{proc: proc}}},
+		ResolvedEnvironment{Values: map[string]string{}},
+		ExecutionOptions{Detach: true},
+	)
+
+	if !report.Success {
+		t.Fatalf("expected success, got %s", report.FailureReason)
+	}
+	if !report.VerifiedStartup {
+		t.Fatal("expected report.VerifiedStartup to be true when port appears after stability window")
+	}
+	if len(report.ActiveProcesses) != 1 || !report.ActiveProcesses[0].Verified || report.ActiveProcesses[0].Port != port {
+		t.Fatalf("expected verified active process on port %d, got %+v", port, report.ActiveProcesses)
+	}
+}
+
+func TestDiscoverPortFromLogsFatalErrorAfterDelay(t *testing.T) {
+	proc := &mockDelayedLogProcess{
+		alive:  true,
+		output: "starting server...\n",
+	}
+	timer := time.AfterFunc(150*time.Millisecond, func() {
+		proc.AppendOutput("FATAL: configuration file missing\n")
+	})
+	defer timer.Stop()
+
+	port, fatalErr, exitErr := discoverPortFromLogs(context.Background(), proc, ExecutionStep{ID: "app.start"}, 2*time.Second)
+	if exitErr != nil {
+		t.Fatalf("unexpected exitErr: %v", exitErr)
+	}
+	if port != 0 {
+		t.Fatalf("expected port 0 on fatal error, got %d", port)
+	}
+	if !strings.Contains(fatalErr, "FATAL:") {
+		t.Fatalf("expected fatal error to be detected, got %q", fatalErr)
 	}
 }
 
