@@ -195,16 +195,11 @@ Every core command supports structured, versioned JSON output:
 
 Octo embeds a native JSON-RPC 2.0 MCP server over stdio in pure Go with zero third-party runtime dependencies:
 
-- **Tools**:
+- **Tools (v2.0.0)**:
   - `octo_inspect`: Analyzes repository evidence and returns `ProjectModel`.
-  - `octo_topology`: Returns the component and service dependency DAG.
-  - `octo_plan`: Generates the execution plan with bounded candidates.
   - `octo_run_and_verify`: Executes the plan with optional `"sandbox": true` isolation and verifies runtime health.
-  - `octo_verify`: Verifies live services and lockfile integrity.
   - `octo_diagnose`: Classifies execution failures without inventing commands.
-  - `octo_env`: Inspects missing environment variables and template requirements.
-  - `octo_preview`: Previews projected machine changes and port allocations.
-  - `octo_benchmark`: Measures execution pass@1, token savings, and hallucination metrics.
+  - *(Planning, topology, env checks, previews, verification, and benchmarking remain available as CLI commands and `octo://` MCP resources.)*
 - **Resources**:
   - `octo://topology`: Live repository topology graph.
   - `octo://execution-plan`: Deterministic execution plan.

@@ -61,13 +61,13 @@ func TestMcpCommandToolsListAndCall(t *testing.T) {
 	// 2. tools/list
 	in.WriteString(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}` + "\n")
 
-	// 3. tools/call octo_env_check
+	// 3. tools/call octo_inspect
 	envCall := map[string]interface{}{
 		"jsonrpc": "2.0",
 		"id":      3,
 		"method":  "tools/call",
 		"params": map[string]interface{}{
-			"name": "octo_env_check",
+			"name": "octo_inspect",
 			"arguments": map[string]interface{}{
 				"path": root,
 			},
@@ -105,9 +105,9 @@ func TestMcpCommandToolsListAndCall(t *testing.T) {
 		t.Fatalf("expected at least 5 JSON-RPC response lines, got %d: %s", len(lines), out.String())
 	}
 
-	// Verify tools/list has octo_env_check
-	if !strings.Contains(lines[1], "octo_env_check") {
-		t.Fatalf("expected tools/list to include 'octo_env_check', got: %s", lines[1])
+	// Verify tools/list has octo_inspect
+	if !strings.Contains(lines[1], "octo_inspect") {
+		t.Fatalf("expected tools/list to include 'octo_inspect', got: %s", lines[1])
 	}
 
 	// Verify env_check result has database_url

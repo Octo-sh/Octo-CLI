@@ -56,7 +56,7 @@ Developers and AI coding agents (Cursor, Claude Code, Windsurf) can configure Oc
 octo mcp init
 ```
 
-This connects your repository to agent tools (`octo_verify`, `octo_run_and_verify`, `octo_diagnose`) so agents catch runtime issues before opening a pull request. Adding `uses: Octo-sh/Octo-CLI@v1.3.0` to your repository ensures CI enforces the exact same verification gate on every commit.
+This connects your repository to agent tools (`octo_inspect`, `octo_run_and_verify`, `octo_diagnose`) so agents catch runtime issues before opening a pull request. Adding `uses: Octo-sh/Octo-CLI@v1.3.0` to your repository ensures CI enforces the exact same verification gate on every commit.
 
 ### Action Configuration Reference
 
