@@ -82,6 +82,29 @@ go install github.com/Octo-sh/Octo-CLI/cmd/octo@latest
 ### 6. Manual Release Binaries
 Precompiled standalone archives and `checksums.txt` are available on the [GitHub Releases page](https://github.com/Octo-sh/Octo-CLI/releases/latest) for macOS (Apple Silicon & Intel), Linux (x86_64 & ARM64), and Windows (x64; ARM64 via x64 emulation, native build coming next release).
 
+### Shell Completions
+Octo provides built-in tab completion via `octo completion bash|zsh|fish|powershell`:
+
+```bash
+# Bash (add to ~/.bashrc for persistence)
+source <(octo completion bash)
+
+# Zsh (add to ~/.zshrc for persistence)
+source <(octo completion zsh)
+
+# Fish (load once)
+octo completion fish | source
+# Fish (persist across sessions)
+octo completion fish > ~/.config/fish/completions/octo.fish
+```
+
+```powershell
+# PowerShell (add to $PROFILE for persistence)
+octo completion powershell | Out-String | Invoke-Expression
+```
+
+Run `octo completion <shell> --help` for full installation options (including system-wide paths).
+
 
 ---
 
