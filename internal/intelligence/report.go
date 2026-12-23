@@ -336,11 +336,35 @@ var ErrProcessExitedCleanly = errors.New("process exited cleanly with code 0")
 // (e.g. late import errors, compilation failures, or immediate exit) across all port-less services.
 const portlessStabilityWindow = 3 * time.Second
 
+// portlessLogDiscoveryWindow bounds extra polling after portlessStabilityWindow when
+// a long-running process stays alive without a statically declared port and has not
+// yet emitted a listening URL or fatal error (e.g. cold Python/Flask startup).
+const portlessLogDiscoveryWindow = 10 * time.Second
+
 // startupPortWaitWindow bounds how long Octo waits for a newly started server
 // process to begin listening on its expected TCP port. verifyPortWithProcess
 // returns immediately if the process exits, so a generous window avoids killing
 // compiled/JIT servers (go run, cargo run, next dev) mid-startup.
 const startupPortWaitWindow = 20 * time.Second
+
+func processExitError(process RunningProcess) error {
+	err := process.Wait()
+	if err == nil {
+		return ErrProcessExitedCleanly
+	}
+	// shellProcess captures output in memory and exposes
+	// it via LastOutput(). If available, include recent output so callers
+	// and failure classifiers can detect root causes (e.g. port bind conflicts).
+	var output string
+	if lo, ok := process.(interface{ LastOutput() string }); ok {
+		output = lo.LastOutput()
+	}
+	msg := fmt.Sprintf("process exited prematurely: %v", err)
+	if output != "" {
+		msg = fmt.Sprintf("%s\n%s", msg, output)
+	}
+	return errors.New(msg)
+}
 
 func verifyProcessLiveness(ctx context.Context, process RunningProcess, duration time.Duration) error {
 	timer := time.NewTimer(duration)
@@ -358,26 +382,84 @@ func verifyProcessLiveness(ctx context.Context, process RunningProcess, duration
 		case <-ticker.C:
 			if la, ok := process.(interface{ IsAlive() bool }); ok {
 				if !la.IsAlive() {
-					err := process.Wait()
-					if err == nil {
-						return ErrProcessExitedCleanly
-					}
-					// shellProcess captures output in memory and exposes
-					// it via LastOutput(). If available, include recent output so callers
-					// and failure classifiers can detect root causes (e.g. port bind conflicts).
-					var output string
-					if lo, ok := process.(interface{ LastOutput() string }); ok {
-						output = lo.LastOutput()
-					}
-					msg := fmt.Sprintf("process exited prematurely: %v", err)
-					if output != "" {
-						msg = fmt.Sprintf("%s\n%s", msg, output)
-					}
-					return errors.New(msg)
+					return processExitError(process)
 				}
 			}
 		}
 	}
+}
+
+func discoverPortFromLogs(ctx context.Context, process RunningProcess, step ExecutionStep, waitWindow time.Duration) (int, string, error) {
+	probeTimeout := 250 * time.Millisecond
+	if waitWindow <= 0 {
+		probeTimeout = 3 * time.Second
+	}
+
+	checkOnce := func() (int, string, bool) {
+		logText := readProcessLog(process, step)
+		if fatalErr := detectFatalLogError(logText); fatalErr != "" {
+			return 0, fatalErr, true
+		}
+		for _, dp := range extractListeningPorts(logText) {
+			if probeErr := verifyPortWithProcess(ctx, "127.0.0.1", dp, probeTimeout, process); probeErr == nil {
+				return dp, "", true
+			}
+		}
+		return 0, "", false
+	}
+
+	if port, fatalErr, done := checkOnce(); done {
+		return port, fatalErr, nil
+	}
+	if waitWindow <= 0 {
+		return 0, "", nil
+	}
+
+	deadline := time.NewTimer(waitWindow)
+	defer deadline.Stop()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return 0, "", ctx.Err()
+		case <-deadline.C:
+			return 0, "", nil
+		case <-ticker.C:
+			if la, ok := process.(interface{ IsAlive() bool }); ok && !la.IsAlive() {
+				if port, fatalErr, done := checkOnce(); done {
+					return port, fatalErr, nil
+				}
+				return 0, "", processExitError(process)
+			}
+			if port, fatalErr, done := checkOnce(); done {
+				return port, fatalErr, nil
+			}
+		}
+	}
+}
+
+func markStartStepFailed(report *ExecutionReport, result *ExecutionStepResult, id, candidateID, diagMsg, reason string, err error) {
+	result.Status = StepFailed
+	result.Reason = reason
+	diag := DiagnoseExecutionFailure(diagMsg, err)
+	for i := len(report.Decisions) - 1; i >= 0; i-- {
+		if report.Decisions[i].Name == "execution."+id && report.Decisions[i].OptionID == candidateID {
+			report.Decisions[i].Outcome = "failed"
+			report.Decisions[i].ErrorCode = diag.Code
+			report.Decisions[i].RootCause = diag.RootCause
+			report.Decisions[i].SuggestedFix = diag.SuggestedFix
+			break
+		}
+	}
+	report.Steps = append(report.Steps, *result)
+	report.Failures = append(report.Failures, ExecutionFailure{
+		StepID: id, CandidateID: candidateID, Classification: diag.Class, ErrorCode: diag.Code,
+		RootCause: diag.RootCause, SuggestedFix: diag.SuggestedFix, Reason: reason,
+		Evidence: Evidence{Kind: EvidenceExecutionFailure, Path: id, Detail: fmt.Sprintf("[%s] %s", diag.Class, diagMsg), Strength: 1},
+	})
+	report.FailureReason = reason
 }
 
 var (
@@ -651,109 +733,42 @@ func ExecutePlanReportWithOptions(ctx context.Context, model ProjectModel, plan 
 					if err := verifyPortWithProcess(ctx, "127.0.0.1", port, startupPortWaitWindow, process); err != nil {
 						_ = process.Stop()
 						_ = process.Wait()
-						result.Status = StepFailed
-						result.Reason = err.Error()
-						diag := DiagnoseExecutionFailure("Startup verification failed: "+err.Error(), err)
-						for i := len(report.Decisions) - 1; i >= 0; i-- {
-							if report.Decisions[i].Name == "execution."+id && report.Decisions[i].OptionID == candidate.ID {
-								report.Decisions[i].Outcome = "failed"
-								report.Decisions[i].ErrorCode = diag.Code
-								report.Decisions[i].RootCause = diag.RootCause
-								report.Decisions[i].SuggestedFix = diag.SuggestedFix
-								break
-							}
-						}
-						report.Steps = append(report.Steps, result)
-						report.Failures = append(report.Failures, ExecutionFailure{
-							StepID: id, CandidateID: candidate.ID, Classification: diag.Class, ErrorCode: diag.Code,
-							RootCause: diag.RootCause, SuggestedFix: diag.SuggestedFix, Reason: err.Error(),
-							Evidence: Evidence{Kind: EvidenceExecutionFailure, Path: id, Detail: fmt.Sprintf("[%s] Startup verification failed: %s", diag.Class, err.Error()), Strength: 1},
-						})
-						report.FailureReason = err.Error()
+						markStartStepFailed(&report, &result, id, candidate.ID, "Startup verification failed: "+err.Error(), err.Error(), err)
 						continue
 					}
 					stepVerified = true
 				} else if attempt.LongRunning {
-					livenessErr := verifyProcessLiveness(ctx, process, portlessStabilityWindow)
-					if errors.Is(livenessErr, ErrProcessExitedCleanly) {
+					compName := attempt.Component
+					if compName == "" {
+						compName = id
+					}
+					var probedPort int
+					var fatalErr string
+					startupErr := verifyProcessLiveness(ctx, process, portlessStabilityWindow)
+					if startupErr == nil {
+						probedPort, fatalErr, startupErr = discoverPortFromLogs(ctx, process, attempt, portlessLogDiscoveryWindow)
+					}
+					if errors.Is(startupErr, ErrProcessExitedCleanly) {
 						cleanExited = true
 						stepVerified = true
-						compName := attempt.Component
-						if compName == "" {
-							compName = id
-						}
 						report.Notes = append(report.Notes, fmt.Sprintf("note: %s exited cleanly (code 0) during the startup window; treating it as a finished command, not a server.", compName))
-					} else if livenessErr != nil {
+					} else if startupErr != nil {
 						_ = process.Stop()
 						_ = process.Wait()
-						result.Status = StepFailed
-						result.Reason = livenessErr.Error()
-						diag := DiagnoseExecutionFailure("Startup verification failed: "+livenessErr.Error(), livenessErr)
-						for i := len(report.Decisions) - 1; i >= 0; i-- {
-							if report.Decisions[i].Name == "execution."+id && report.Decisions[i].OptionID == candidate.ID {
-								report.Decisions[i].Outcome = "failed"
-								report.Decisions[i].ErrorCode = diag.Code
-								report.Decisions[i].RootCause = diag.RootCause
-								report.Decisions[i].SuggestedFix = diag.SuggestedFix
-								break
-							}
-						}
-						report.Steps = append(report.Steps, result)
-						report.Failures = append(report.Failures, ExecutionFailure{
-							StepID: id, CandidateID: candidate.ID, Classification: diag.Class, ErrorCode: diag.Code,
-							RootCause: diag.RootCause, SuggestedFix: diag.SuggestedFix, Reason: livenessErr.Error(),
-							Evidence: Evidence{Kind: EvidenceExecutionFailure, Path: id, Detail: fmt.Sprintf("[%s] Startup verification failed: %s", diag.Class, livenessErr.Error()), Strength: 1},
-						})
-						report.FailureReason = livenessErr.Error()
+						markStartStepFailed(&report, &result, id, candidate.ID, "Startup verification failed: "+startupErr.Error(), startupErr.Error(), startupErr)
 						continue
+					} else if fatalErr != "" {
+						_ = process.Stop()
+						_ = process.Wait()
+						failMsg := fmt.Sprintf("process log reported fatal error: %s", fatalErr)
+						markStartStepFailed(&report, &result, id, candidate.ID, failMsg, failMsg, errors.New(failMsg))
+						continue
+					} else if probedPort > 0 {
+						port = probedPort
+						stepVerified = true
 					} else {
-						logText := readProcessLog(process, attempt)
-						if fatalErr := detectFatalLogError(logText); fatalErr != "" {
-							_ = process.Stop()
-							_ = process.Wait()
-							failMsg := fmt.Sprintf("process log reported fatal error: %s", fatalErr)
-							result.Status = StepFailed
-							result.Reason = failMsg
-							diag := DiagnoseExecutionFailure(failMsg, errors.New(failMsg))
-							for i := len(report.Decisions) - 1; i >= 0; i-- {
-								if report.Decisions[i].Name == "execution."+id && report.Decisions[i].OptionID == candidate.ID {
-									report.Decisions[i].Outcome = "failed"
-									report.Decisions[i].ErrorCode = diag.Code
-									report.Decisions[i].RootCause = diag.RootCause
-									report.Decisions[i].SuggestedFix = diag.SuggestedFix
-									break
-								}
-							}
-							report.Steps = append(report.Steps, result)
-							report.Failures = append(report.Failures, ExecutionFailure{
-								StepID: id, CandidateID: candidate.ID, Classification: diag.Class, ErrorCode: diag.Code,
-								RootCause: diag.RootCause, SuggestedFix: diag.SuggestedFix, Reason: failMsg,
-								Evidence: Evidence{Kind: EvidenceExecutionFailure, Path: id, Detail: fmt.Sprintf("[%s] %s", diag.Class, failMsg), Strength: 1},
-							})
-							report.FailureReason = failMsg
-							continue
-						}
-
-						discoveredPorts := extractListeningPorts(logText)
-						var probedPort int
-						for _, dp := range discoveredPorts {
-							if probeErr := verifyPortWithProcess(ctx, "127.0.0.1", dp, 3*time.Second, process); probeErr == nil {
-								probedPort = dp
-								break
-							}
-						}
-
-						if probedPort > 0 {
-							port = probedPort
-							stepVerified = true
-						} else {
-							compName := attempt.Component
-							if compName == "" {
-								compName = id
-							}
-							report.Notes = append(report.Notes, fmt.Sprintf("note: %s is alive, but no listening port or confirmation was found in logs; startup is not confirmed.", compName))
-							stepStartedNotConfirmed = true
-						}
+						report.Notes = append(report.Notes, fmt.Sprintf("note: %s is alive, but no listening port or confirmation was found in logs; startup is not confirmed.", compName))
+						stepStartedNotConfirmed = true
 					}
 				} else {
 					// One-shot portless executable: if it already completed, check if it exited cleanly with code 0.
