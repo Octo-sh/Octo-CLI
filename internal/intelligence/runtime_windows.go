@@ -30,6 +30,7 @@ func gracefulStopShellProcess(cmd *exec.Cmd, waitDone <-chan struct{}, timeout t
 		return fmt.Errorf("inspect process tree %d: %w", cmd.Process.Pid, err)
 	}
 	tree := []*process.Process{root}
+	seen := map[int32]struct{}{root.Pid: {}}
 	for i := 0; i < len(tree); i++ {
 		// Cache identity before termination; later checks must not confuse PID reuse
 		// with a still-running descendant or read creation time after it vanished.
@@ -40,7 +41,16 @@ func gracefulStopShellProcess(cmd *exec.Cmd, waitDone <-chan struct{}, timeout t
 		if err != nil {
 			return fmt.Errorf("inspect children of process %d: %w", tree[i].Pid, err)
 		}
-		tree = append(tree, children...)
+		for _, child := range children {
+			if child == nil || child.Pid <= 0 {
+				continue
+			}
+			if _, dup := seen[child.Pid]; dup {
+				continue
+			}
+			seen[child.Pid] = struct{}{}
+			tree = append(tree, child)
+		}
 	}
 	if cmd.Process.Pid > 0 {
 		if output, err := exec.Command("taskkill", "/F", "/T", "/PID", fmt.Sprintf("%d", cmd.Process.Pid)).CombinedOutput(); err != nil {
