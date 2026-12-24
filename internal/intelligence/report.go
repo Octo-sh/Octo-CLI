@@ -339,7 +339,7 @@ const portlessStabilityWindow = 3 * time.Second
 // portlessLogDiscoveryWindow bounds extra polling after portlessStabilityWindow when
 // a long-running process stays alive without a statically declared port and has not
 // yet emitted a listening URL or fatal error (e.g. cold Python/Flask startup).
-const portlessLogDiscoveryWindow = 10 * time.Second
+const portlessLogDiscoveryWindow = 27 * time.Second
 
 // startupPortWaitWindow bounds how long Octo waits for a newly started server
 // process to begin listening on its expected TCP port. verifyPortWithProcess
