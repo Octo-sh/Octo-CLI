@@ -3,10 +3,12 @@ package intelligence
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 type recordingAdapter struct {
@@ -236,4 +238,84 @@ func TestShellAdapterStartSanitizesScopedAndTraversalNames(t *testing.T) {
 			t.Fatalf("expected log file at %q: %v", logPath, err)
 		}
 	}
+}
+
+func TestWithPipedStreamDefaults(t *testing.T) {
+	got := withPipedStreamDefaults([]string{"PATH=/usr/bin"})
+	found := false
+	for _, entry := range got {
+		if entry == "PYTHONUNBUFFERED=1" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected PYTHONUNBUFFERED=1 to be added, got %v", got)
+	}
+
+	preserved := withPipedStreamDefaults([]string{"PATH=/usr/bin", "PYTHONUNBUFFERED=0"})
+	count := 0
+	for _, entry := range preserved {
+		if strings.HasPrefix(entry, "PYTHONUNBUFFERED=") {
+			count++
+			if entry != "PYTHONUNBUFFERED=0" {
+				t.Fatalf("expected existing PYTHONUNBUFFERED=0 to be preserved, got %q", entry)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected single PYTHONUNBUFFERED entry, got %v", preserved)
+	}
+}
+
+func TestShellAdapterStartUnbuffersPythonOutput(t *testing.T) {
+	py := ""
+	for _, candidate := range []string{"python3", "python"} {
+		if exec.Command(candidate, "--version").Run() == nil {
+			py = candidate
+			break
+		}
+	}
+	if py == "" {
+		t.Skip("python interpreter not installed")
+	}
+
+	temp := t.TempDir()
+	logDir := t.TempDir()
+	scriptPath := filepath.Join(temp, "app.py")
+	if err := os.WriteFile(scriptPath, []byte("import time\nprint(' * Running on http://127.0.0.1:5000')\ntime.sleep(30)\n"), 0o644); err != nil {
+		t.Fatalf("failed to write test python script: %v", err)
+	}
+	adapter := ShellAdapter{}
+	step := ExecutionStep{
+		ID:          "component.flask-demo.start",
+		Component:   "flask-demo",
+		Command:     py + " app.py",
+		WorkDir:     temp,
+		Phase:       PhaseStart,
+		LongRunning: true,
+	}
+
+	ctx := withLogDir(withSilentExecution(context.Background(), true), logDir)
+	proc, err := adapter.Start(ctx, step, ResolvedEnvironment{})
+	if err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	defer func() {
+		_ = proc.Stop()
+		_ = proc.Wait()
+	}()
+
+	op, ok := proc.(interface{ Output() string })
+	if !ok {
+		t.Fatal("expected Output() method on shellProcess")
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(op.Output(), "Running on http://127.0.0.1:5000") {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("expected unbuffered python stdout while process is still alive, got %q", op.Output())
 }
