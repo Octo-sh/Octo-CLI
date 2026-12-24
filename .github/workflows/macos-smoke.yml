@@ -48,6 +48,13 @@ jobs:
           "$WARM/bin/pip" install --quiet flask
           rm -rf "$WARM"
 
+      - name: Ensure runner hostname resolves locally
+        run: |
+          set -e
+          sudo sh -c "echo \"127.0.0.1 $(hostname)\" >> /etc/hosts"
+          sudo dscacheutil -flushcache || true
+          sudo killall -HUP mDNSResponder || true
+
       - name: Flask .venv smoke (PEP 668 Homebrew Python)
         run: |
           set -e
