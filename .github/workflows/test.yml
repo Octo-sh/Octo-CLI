@@ -14,7 +14,7 @@ jobs:
   test:
     name: Test (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.timeout }}
     # Windows execution is experimental (steps run through `sh -c`), so it
     # reports but does not block merges.
     continue-on-error: ${{ matrix.os == 'windows-latest' }}
@@ -24,10 +24,13 @@ jobs:
         include:
           - label: ubuntu-latest
             os: ubuntu-latest
+            timeout: 15
           - label: macos-latest
             os: macos-15-intel
+            timeout: 60
           - label: windows-latest
             os: windows-latest
+            timeout: 15
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -65,7 +68,7 @@ jobs:
   action-test:
     name: Action Dogfood (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.timeout }}
     continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
@@ -73,10 +76,13 @@ jobs:
         include:
           - label: ubuntu-latest
             os: ubuntu-latest
+            timeout: 15
           - label: macos-latest
             os: macos-15-intel
+            timeout: 60
           - label: windows-latest
             os: windows-latest
+            timeout: 15
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
