@@ -193,7 +193,7 @@ func TestVerifyCommandFailsWhenPortDown(t *testing.T) {
 	out := buf.String()
 	var report map[string]interface{}
 	if jsonErr := json.Unmarshal([]byte(out), &report); jsonErr != nil {
-		t.Fatalf("failed to unmarshal JSON report: %v, raw output: %s", jsonErr, out)
+		t.Fatalf("failed to unmarshal JSON report: %v (execute err: %v), raw output: %s", jsonErr, err, out)
 	}
 
 	if report["success"] != false {

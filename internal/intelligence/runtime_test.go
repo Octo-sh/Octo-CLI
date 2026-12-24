@@ -281,11 +281,15 @@ func TestShellAdapterStartUnbuffersPythonOutput(t *testing.T) {
 
 	temp := t.TempDir()
 	logDir := t.TempDir()
+	scriptPath := filepath.Join(temp, "app.py")
+	if err := os.WriteFile(scriptPath, []byte("import time\nprint(' * Running on http://127.0.0.1:5000')\ntime.sleep(30)\n"), 0o644); err != nil {
+		t.Fatalf("failed to write test python script: %v", err)
+	}
 	adapter := ShellAdapter{}
 	step := ExecutionStep{
 		ID:          "component.flask-demo.start",
 		Component:   "flask-demo",
-		Command:     py + ` -c "import time; print(' * Running on http://127.0.0.1:5000'); time.sleep(30)"`,
+		Command:     py + " app.py",
 		WorkDir:     temp,
 		Phase:       PhaseStart,
 		LongRunning: true,
