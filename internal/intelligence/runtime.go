@@ -339,7 +339,7 @@ func (ShellAdapter) Start(ctx context.Context, step ExecutionStep, env ResolvedE
 	}
 	setProcessGroup(cmd)
 	stepEnv := env.ForStep(step)
-	cmd.Env = mergedEnvironmentWithStep(stepEnv.Values, step.Environment)
+	cmd.Env = withPipedStreamDefaults(mergedEnvironmentWithStep(stepEnv.Values, step.Environment))
 
 	rawName := strings.TrimSpace(step.Component)
 	if rawName == "" {
@@ -599,6 +599,19 @@ func mergedEnvironmentWithStep(values, stepValues map[string]string) []string {
 		merged[name] = value
 	}
 	return mergedEnvironment(merged)
+}
+
+// withPipedStreamDefaults prevents runtimes such as Python from block-buffering
+// stdout when ShellAdapter attaches pipes instead of a PTY.
+func withPipedStreamDefaults(env []string) []string {
+	const prefix = "PYTHONUNBUFFERED="
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) ||
+			(runtime.GOOS == "windows" && len(entry) >= len(prefix) && strings.EqualFold(entry[:len(prefix)], prefix)) {
+			return env
+		}
+	}
+	return append(env, "PYTHONUNBUFFERED=1")
 }
 
 func interactiveShellTerminal() bool {
