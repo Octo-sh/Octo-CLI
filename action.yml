@@ -4,9 +4,9 @@ author: 'Octo-sh'
 
 inputs:
   version:
-    description: 'Pinned Octo version tag to install (e.g. v1.3.0, or local to build from checkout)'
+    description: 'Pinned Octo version tag to install (e.g. v2.0.0, or local to build from checkout)'
     required: false
-    default: 'v1.3.0'
+    default: 'v2.0.0'
   working-directory:
     description: 'Working directory to execute octo within'
     required: false

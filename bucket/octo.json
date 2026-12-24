@@ -1,12 +1,16 @@
 {
-  "version": "1.2.2",
+  "version": "2.0.0",
   "description": "Execution intelligence engine for software repositories and AI agents",
   "homepage": "https://github.com/Octo-sh/Octo-CLI",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/Octo-sh/Octo-CLI/releases/download/v1.2.2/octo_v1.2.2_windows_amd64.zip",
-      "hash": "fb4db0f998470919d97de8852bd41dbacaaec1926635de90074148f01c3651a3"
+      "url": "https://github.com/Octo-sh/Octo-CLI/releases/download/v2.0.0/octo_v2.0.0_windows_amd64.zip",
+      "hash": "e3751017374f7b16a8306d237c221f967209be85e3ffef1693c0173c9a44a39b"
+    },
+    "arm64": {
+      "url": "https://github.com/Octo-sh/Octo-CLI/releases/download/v2.0.0/octo_v2.0.0_windows_arm64.zip",
+      "hash": "023c448dda27f6782725031ce164abfc5e0d95e04eda9aeda35d6f6cb652cdfe"
     }
   },
   "bin": "octo.exe",
