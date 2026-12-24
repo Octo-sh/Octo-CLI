@@ -40,6 +40,14 @@ jobs:
       # fine while octo is stuck - only the lock check catches the hang).
       # Note: on personal Macs, AirPlay Receiver can hold port 5000
       # (System Settings > AirDrop & Handoff). GitHub runners are unaffected.
+      - name: Pre-warm pip wheel cache for Flask
+        run: |
+          set -e
+          WARM="$RUNNER_TEMP/pip-warm"
+          python3 -m venv "$WARM"
+          "$WARM/bin/pip" install --quiet flask
+          rm -rf "$WARM"
+
       - name: Flask .venv smoke (PEP 668 Homebrew Python)
         run: |
           set -e
@@ -47,16 +55,33 @@ jobs:
           mkdir -p "$DEMO"
           printf 'from flask import Flask\napp = Flask(__name__)\n\n@app.route("/")\ndef hello():\n    return "Hello from macOS"\n' > "$DEMO/app.py"
           printf 'flask\n' > "$DEMO/requirements.txt"
+          T_START="$(date -u +%H:%M:%SZ)"
+          T_SERVED="not-served"
+          dump_diag() {
+            echo "FAIL_ASSERTION: $1 (T_START=$T_START T_SERVED=$T_SERVED T_FAIL=$(date -u +%H:%M:%SZ))"
+            echo "=== flask.log ==="
+            cat "$RUNNER_TEMP/flask.log" || true
+            for f in "${TMPDIR:-/tmp}"octo-logs/flask-demo*/*.log; do
+              if [ -f "$f" ]; then
+                echo "=== $f ==="
+                cat "$f" || true
+              fi
+            done
+          }
           "$RUNNER_TEMP/octo" run "$DEMO" --no-tui > "$RUNNER_TEMP/flask.log" 2>&1 &
           OCTO_PID=$!
           ok=""
           for i in $(seq 1 60); do
-            if curl -sf http://127.0.0.1:5000/ > /dev/null 2>&1; then ok=1; break; fi
+            if curl -sf http://127.0.0.1:5000/ > /dev/null 2>&1; then
+              ok=1
+              T_SERVED="$(date -u +%H:%M:%SZ)"
+              break
+            fi
             sleep 2
           done
-          test -n "$ok" || { echo "Flask app never served on :5000"; cat "$RUNNER_TEMP/flask.log"; kill -INT $OCTO_PID 2>/dev/null || true; exit 1; }
-          test -d "$DEMO/.venv" || { echo "No .venv created"; exit 1; }
-          "$DEMO/.venv/bin/python" -c 'import flask' || { echo "flask not installed inside .venv"; exit 1; }
+          test -n "$ok" || { dump_diag "Flask app never served on :5000"; kill -INT $OCTO_PID 2>/dev/null || true; exit 1; }
+          test -d "$DEMO/.venv" || { dump_diag "No .venv created"; kill -INT $OCTO_PID 2>/dev/null || true; exit 1; }
+          "$DEMO/.venv/bin/python" -c 'import flask' || { dump_diag "flask not installed inside .venv"; kill -INT $OCTO_PID 2>/dev/null || true; exit 1; }
           # Port-less starts are verified after a ~3s stability window and the
           # lock is written at that checkpoint, so wait for it before interrupting.
           for i in $(seq 1 30); do [ -f "$DEMO/.octo.lock" ] && break; sleep 1; done
@@ -64,9 +89,9 @@ jobs:
           wait $OCTO_PID 2>/dev/null || true
           # The lock is written at the verified-startup checkpoint, so it must
           # exist even though we interrupted.
-          test -f "$DEMO/.octo.lock" || { echo "No .octo.lock: octo never reached verified startup (port-less start-step hang?)"; cat "$RUNNER_TEMP/flask.log"; exit 1; }
-          grep -q "Wrap-up complete" "$RUNNER_TEMP/flask.log" || { echo "octo did not report a clean wrap-up after Ctrl+C"; cat "$RUNNER_TEMP/flask.log"; exit 1; }
-          echo "Flask served from .venv on macOS"
+          test -f "$DEMO/.octo.lock" || { dump_diag "No .octo.lock: octo never reached verified startup"; exit 1; }
+          grep -q "Wrap-up complete" "$RUNNER_TEMP/flask.log" || { dump_diag "octo did not report a clean wrap-up after Ctrl+C"; exit 1; }
+          echo "Flask served from .venv on macOS (T_START=$T_START T_SERVED=$T_SERVED)"
 
       # Go app with a literal port exercises source port discovery, the
       # verified-startup checkpoint and the .octo.lock write on macOS.
