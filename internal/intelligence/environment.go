@@ -115,7 +115,8 @@ func ResolveProjectEnvironmentWithOptions(root string, project ProjectModel, opt
 
 func resolveEnvironment(root string, model EnvironmentModel, components []Component, opts ResolveEnvironmentOptions) (ResolvedEnvironment, error) {
 	values := make(map[string]string)
-	for _, path := range []string{filepath.Join(root, ".env"), filepath.Join(root, ".env.local")} {
+	for _, rel := range envFileSearchOrder() {
+		path := filepath.Join(root, filepath.FromSlash(rel))
 		fileValues, err := readEnvFile(path)
 		if err != nil {
 			return ResolvedEnvironment{}, err
@@ -169,7 +170,7 @@ func resolveEnvironment(root string, model EnvironmentModel, components []Compon
 	resolved := make(map[string]string)
 	var missing []string
 	for _, variable := range model.Variables {
-		if value, ok := values[variable.Name]; ok && value != "" {
+		if value, ok := values[variable.Name]; ok && value != "" && !isPlaceholderEnvValue(value) {
 			resolved[variable.Name] = value
 			continue
 		}
@@ -184,7 +185,7 @@ func resolveEnvironment(root string, model EnvironmentModel, components []Compon
 			// satisfy the requirement, while runtime isolation still applies.
 			found := false
 			for _, componentValues := range scoped {
-				if value, ok := componentValues[variable.Name]; ok && value != "" {
+				if value, ok := componentValues[variable.Name]; ok && value != "" && !isPlaceholderEnvValue(value) {
 					found = true
 					break
 				}
@@ -202,7 +203,7 @@ func resolveEnvironment(root string, model EnvironmentModel, components []Compon
 		}
 		for _, scope := range scopes {
 			componentValues := scoped[scope]
-			if value, ok := componentValues[variable.Name]; !ok || value == "" {
+			if value, ok := componentValues[variable.Name]; !ok || value == "" || isPlaceholderEnvValue(value) {
 				missing = append(missing, variable.Name)
 				break
 			}
