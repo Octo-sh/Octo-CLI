@@ -38,10 +38,10 @@ func discoverComponentPort(root string, component Component, command string) (in
 	}
 
 	if component.Language == "Node" {
-		if port, evidence, err := discoverNodeScriptPort(componentRoot, component.Path, command); err != nil {
+		if port, evidence, strict, err := discoverNodeScriptPort(componentRoot, component.Path, command); err != nil {
 			return 0, nil, false, err
 		} else if port > 0 {
-			return port, evidence, true, nil
+			return port, evidence, strict, nil
 		}
 	}
 
@@ -118,41 +118,50 @@ func ExtractPortFromText(text string) int {
 	return 0
 }
 
-func discoverNodeScriptPort(root, componentPath, command string) (int, []Evidence, error) {
+func discoverNodeScriptPort(root, componentPath, command string) (int, []Evidence, bool, error) {
 	data, err := os.ReadFile(filepath.Join(root, "package.json"))
 	if err != nil {
 		if os.IsNotExist(err) {
-			return 0, nil, nil
+			return 0, nil, false, nil
 		}
-		return 0, nil, err
+		return 0, nil, false, err
 	}
 
 	var pkg struct {
 		Scripts map[string]string `json:"scripts"`
 	}
 	if err := json.Unmarshal(data, &pkg); err != nil {
-		return 0, nil, err
+		return 0, nil, false, err
 	}
 
 	fields := strings.Fields(command)
 	if len(fields) == 0 {
-		return 0, nil, nil
+		return 0, nil, false, nil
 	}
 	script := fields[len(fields)-1]
 	run, ok := pkg.Scripts[script]
 	if !ok {
-		return 0, nil, nil
+		return 0, nil, false, nil
 	}
-	port, ok := extractExplicitPort(run)
-	if !ok {
-		return 0, nil, nil
+	if port, ok := extractExplicitPort(run); ok {
+		return port, []Evidence{{
+			Kind:     EvidenceScript,
+			Path:     filepath.ToSlash(filepath.Join(componentPath, "package.json")),
+			Detail:   "The selected package script explicitly declares TCP port " + strconv.Itoa(port) + ".",
+			Strength: 0.97,
+		}}, true, nil
 	}
-	return port, []Evidence{{
-		Kind: EvidenceScript,
-		Path: filepath.ToSlash(filepath.Join(componentPath, "package.json")),
-		Detail: "The selected package script explicitly declares TCP port " + strconv.Itoa(port) + ".",
-		Strength: 0.97,
-	}}, nil
+	// Create React App (react-scripts start) binds to PORT and defaults to 3000.
+	// Keep it non-strict so Octo shifts automatically when 3000 is occupied.
+	if strings.Contains(run, "react-scripts") && strings.Contains(run, "start") {
+		return 3000, []Evidence{{
+			Kind:     EvidenceScript,
+			Path:     filepath.ToSlash(filepath.Join(componentPath, "package.json")),
+			Detail:   "react-scripts start honors PORT and defaults to TCP port 3000 (non-strict, shifts if busy).",
+			Strength: 0.92,
+		}}, false, nil
+	}
+	return 0, nil, false, nil
 }
 
 func discoverJavaApplicationPort(root, componentPath string) (int, []Evidence, error) {
@@ -260,8 +269,8 @@ func discoverDockerfilePort(root, componentPath string) (int, []Evidence, error)
 }
 
 func discoverEnvFilePort(root, componentPath string) (int, []Evidence, error) {
-	for _, file := range []string{".env", ".env.local", ".env.example"} {
-		data, err := os.ReadFile(filepath.Join(root, file))
+	for _, file := range []string{".env", ".env.local", ".env.example", "config/config.env", "config/.env"} {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
 		if err != nil {
 			continue
 		}
