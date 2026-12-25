@@ -79,6 +79,10 @@ func Analyze(path string) (ProjectModel, error) {
   envVars, err := discoverEnvironment(root, info.Language)
   if err != nil { return ProjectModel{}, err }
   m.Environment = envVars
+  placeholderWarnings := detectPlaceholderEnvVars(root)
+  if len(placeholderWarnings) > 0 {
+    m.Diagnostics = append(m.Diagnostics, placeholderWarnings...)
+  }
 
   if err := discoverComponentNetworkReferences(root, m.Components, m.Services); err != nil {
     return ProjectModel{}, err
@@ -132,6 +136,9 @@ func Analyze(path string) (ProjectModel, error) {
 
   if m.RunCommand == "" && len(m.Components) == 1 && m.Components[0].RunCommand != "" {
     m.RunCommand = m.Components[0].RunCommand
+  }
+  if len(placeholderWarnings) > 0 && m.Confidence > 0.75 {
+    m.Confidence = 0.75
   }
 
   override, overridePath, err := LoadRepositoryOverride(root)

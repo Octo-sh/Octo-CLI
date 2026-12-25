@@ -14,16 +14,90 @@ type EnvironmentStatus struct {
 	Present         []string `json:"present"`
 	MissingRequired []string `json:"missing_required"`
 	MissingOptional []string `json:"missing_optional"`
+	Placeholders    []string `json:"placeholders,omitempty"`
 	Template        string   `json:"template,omitempty"`
+}
+
+// isPlaceholderEnvValue conservatively detects obvious unconfigured template values
+// without exposing or rejecting real secrets.
+func isPlaceholderEnvValue(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return false
+	}
+	if strings.HasPrefix(trimmed, "<") && strings.HasSuffix(trimmed, ">") && len(trimmed) > 2 {
+		return true
+	}
+	upper := strings.ToUpper(trimmed)
+	switch upper {
+	case "CHANGEME", "CHANGE_ME", "CHANGE-ME",
+		"REPLACE_ME", "REPLACE-ME", "PLACEHOLDER",
+		"TODO", "FIXME", "XXX", "TBD", "EXAMPLE":
+		return true
+	}
+	for _, prefix := range []string{"YOUR_", "YOUR-", "INSERT_", "ENTER_", "PLACEHOLDER_", "REPLACE_WITH_"} {
+		if strings.HasPrefix(upper, prefix) {
+			return true
+		}
+	}
+	for _, suffix := range []string{"_HERE", "-HERE", "_PLACEHOLDER"} {
+		if strings.HasSuffix(upper, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// envFileSearchOrder returns env files from lowest to highest precedence.
+func envFileSearchOrder() []string {
+	return []string{"config/config.env", "config/.env", ".env", ".env.local"}
+}
+
+// detectPlaceholderEnvVars returns sorted key names and relative paths for any
+// obvious placeholder assignments found in local env config files (never values).
+func detectPlaceholderEnvVars(root string) []string {
+	seen := make(map[string]string)
+	for _, rel := range envFileSearchOrder() {
+		vals, err := readEnvFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			continue
+		}
+		for k, v := range vals {
+			if isPlaceholderEnvValue(v) {
+				seen[k] = rel
+			} else if strings.TrimSpace(v) != "" {
+				delete(seen, k)
+			}
+		}
+	}
+	for _, entry := range os.Environ() {
+		name, value, ok := splitAssignment(entry)
+		if ok && name != "" && strings.TrimSpace(value) != "" && !isPlaceholderEnvValue(value) {
+			delete(seen, name)
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(seen))
+	for k := range seen {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, fmt.Sprintf("placeholder value detected for %s in %s", k, seen[k]))
+	}
+	return out
 }
 
 // InspectEnvironmentStatus scans the repository to compare declared variables against
 // active process and local file environment variables.
 func InspectEnvironmentStatus(root string, model ProjectModel) EnvironmentStatus {
-	// Read existing local files
+	// Read existing local files (lowest to highest precedence)
 	existing := make(map[string]string)
-	for _, f := range []string{".env", ".env.local"} {
-		vals, _ := readEnvFile(filepath.Join(root, f))
+	for _, f := range envFileSearchOrder() {
+		vals, _ := readEnvFile(filepath.Join(root, filepath.FromSlash(f)))
 		for k, v := range vals {
 			existing[k] = v
 		}
@@ -42,6 +116,15 @@ func InspectEnvironmentStatus(root string, model ProjectModel) EnvironmentStatus
 
 	for _, v := range model.Environment.Variables {
 		val, ok := existing[v.Name]
+		if ok && isPlaceholderEnvValue(val) {
+			status.Placeholders = append(status.Placeholders, v.Name)
+			if v.Required {
+				status.MissingRequired = append(status.MissingRequired, v.Name)
+			} else {
+				status.MissingOptional = append(status.MissingOptional, v.Name)
+			}
+			continue
+		}
 		if ok && strings.TrimSpace(val) != "" {
 			status.Present = append(status.Present, v.Name)
 		} else if v.Required {
@@ -54,6 +137,7 @@ func InspectEnvironmentStatus(root string, model ProjectModel) EnvironmentStatus
 	sort.Strings(status.Present)
 	sort.Strings(status.MissingRequired)
 	sort.Strings(status.MissingOptional)
+	sort.Strings(status.Placeholders)
 
 	status.Template = GenerateEnvTemplate(root, model)
 	return status

@@ -82,3 +82,68 @@ func TestInspectEnvironmentStatus(t *testing.T) {
 		t.Fatalf("expected MISSING_OPT in missing optional: %#v", status.MissingOptional)
 	}
 }
+
+func TestPlaceholderEnvDetection(t *testing.T) {
+	cases := []struct {
+		val  string
+		want bool
+	}{
+		{"YOUR_DATABASE_URI", true},
+		{"your_api_key_here", true},
+		{"<paste-secret>", true},
+		{"CHANGEME", true},
+		{"REPLACE_ME", true},
+		{"TODO", true},
+		{"", false},
+		{"mongodb://127.0.0.1:27017/expenses", false},
+		{"postgresql://user:pass@localhost:5432/app", false},
+		{"sk_live_9876543210", false},
+	}
+	for _, tc := range cases {
+		if got := isPlaceholderEnvValue(tc.val); got != tc.want {
+			t.Fatalf("isPlaceholderEnvValue(%q)=%v, want %v", tc.val, got, tc.want)
+		}
+	}
+
+	root := t.TempDir()
+	if err := os.MkdirAll(root+"/config", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+"/package.json", []byte(`{"name":"mern","scripts":{"start":"node server.js"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+"/server.js", []byte("console.log(process.env.MONGO_URI);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+"/config/config.env", []byte("MONGO_URI=YOUR_DATABASE_URI\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	model, err := Analyze(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model.Confidence > 0.75 {
+		t.Fatalf("expected confidence capped at 0.75 with placeholder env, got %v", model.Confidence)
+	}
+	foundDiag := false
+	for _, d := range model.Diagnostics {
+		if strings.Contains(d, "MONGO_URI") && strings.Contains(d, "config/config.env") {
+			foundDiag = true
+		}
+		if strings.Contains(d, "YOUR_DATABASE_URI") {
+			t.Fatalf("diagnostic must not echo env value: %q", d)
+		}
+	}
+	if !foundDiag {
+		t.Fatalf("expected placeholder diagnostic for MONGO_URI, got %v", model.Diagnostics)
+	}
+
+	status := InspectEnvironmentStatus(root, model)
+	if len(status.Placeholders) != 1 || status.Placeholders[0] != "MONGO_URI" {
+		t.Fatalf("expected MONGO_URI in placeholders, got %#v", status.Placeholders)
+	}
+	if len(status.Present) != 0 {
+		t.Fatalf("placeholder value should not be reported present: %#v", status.Present)
+	}
+}
