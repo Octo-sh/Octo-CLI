@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -612,11 +613,44 @@ func detectSimpleProject(root string) (DetectedProject, error) {
 	return project, nil
 }
 
+type nodeLockfile struct {
+	file    string
+	manager string
+}
+
+var defaultNodeLockfiles = []nodeLockfile{
+	{"bun.lockb", "bun"},
+	{"bun.lock", "bun"},
+	{"pnpm-lock.yaml", "pnpm"},
+	{"yarn.lock", "yarn"},
+	{"package-lock.json", "npm"},
+}
+
 func detectNodePackageManager(root string) string {
-	for _, candidate := range []struct{ file, manager string }{
-		{"bun.lockb", "bun"}, {"bun.lock", "bun"}, {"pnpm-lock.yaml", "pnpm"}, {"yarn.lock", "yarn"}, {"package-lock.json", "npm"},
-	} {
-		if _, err := os.Stat(filepath.Join(root, candidate.file)); err == nil { return candidate.manager }
+	return detectAvailableNodePackageManager(root, defaultNodeLockfiles, execLookPath)
+}
+
+var execLookPath = exec.LookPath
+
+func detectAvailableNodePackageManager(root string, lockfiles []nodeLockfile, lookPath func(string) (string, error)) string {
+	firstMatch := ""
+	for _, candidate := range lockfiles {
+		if _, err := os.Stat(filepath.Join(root, candidate.file)); err != nil {
+			continue
+		}
+		if firstMatch == "" {
+			firstMatch = candidate.manager
+		}
+		if lookPath != nil {
+			if _, err := lookPath(candidate.manager); err == nil {
+				return candidate.manager
+			}
+		} else {
+			return candidate.manager
+		}
+	}
+	if firstMatch != "" {
+		return firstMatch
 	}
 	return "npm"
 }

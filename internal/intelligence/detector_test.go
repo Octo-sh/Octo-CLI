@@ -170,3 +170,33 @@ version = "0.1.0"
 		})
 	}
 }
+
+func TestDetectAvailableNodePackageManagerFallback(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "yarn.lock"), []byte(""), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "package-lock.json"), []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	onlyNPM := func(name string) (string, error) {
+		if name == "npm" {
+			return "/usr/bin/npm", nil
+		}
+		return "", os.ErrNotExist
+	}
+	if got := detectAvailableNodePackageManager(root, defaultNodeLockfiles, onlyNPM); got != "npm" {
+		t.Fatalf("got=%q, want npm when yarn is missing and package-lock.json exists", got)
+	}
+
+	both := func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	if got := detectAvailableNodePackageManager(root, defaultNodeLockfiles, both); got != "yarn" {
+		t.Fatalf("got=%q, want yarn when yarn is installed", got)
+	}
+
+	none := func(name string) (string, error) { return "", os.ErrNotExist }
+	if got := detectAvailableNodePackageManager(root, defaultNodeLockfiles, none); got != "yarn" {
+		t.Fatalf("got=%q, want first matching lockfile yarn when no binary is installed", got)
+	}
+}
