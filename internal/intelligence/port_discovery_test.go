@@ -195,3 +195,54 @@ func main() {
 	})
 }
 
+func TestAnalyzeConfigEnvPortIsNonStrict(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"name":"api","scripts":{"start":"node server.js"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "config", "config.env"), []byte("PORT=5000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	model, err := Analyze(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model.Port != 5000 {
+		t.Fatalf("port=%d, want 5000", model.Port)
+	}
+	if len(model.Components) != 1 || model.Components[0].Port != 5000 || model.Components[0].PortStrict {
+		t.Fatalf("component=%+v, want port=5000 strict=false", model.Components[0])
+	}
+}
+
+func TestAnalyzeReactScriptsPortIsNonStrictAndShiftsWhenBusy(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"name":"web","scripts":{"start":"react-scripts start"},"dependencies":{"react":"18.2.0","react-scripts":"5.0.1"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	model, err := Analyze(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model.Port != 3000 {
+		t.Fatalf("port=%d, want 3000", model.Port)
+	}
+	if len(model.Components) != 1 || model.Components[0].Port != 3000 || model.Components[0].PortStrict {
+		t.Fatalf("component=%+v, want port=3000 strict=false", model.Components[0])
+	}
+
+	// Simulate busy port 3000 by reserving it.
+	assignments, err := AllocateComponentPortsWithServices(model.Components, []Service{{Name: "other", Ports: []string{"3000:3000"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(assignments) != 1 || assignments[0].Resolved == 3000 || !assignments[0].Automatic {
+		t.Fatalf("expected automatic shift off busy port 3000, got %+v", assignments)
+	}
+}
+
