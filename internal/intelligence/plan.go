@@ -596,25 +596,15 @@ func detectComponentBuildCommand(root string, component Component) string {
 }
 
 func detectRootNodePackageManager(root string) string {
-	if _, err := os.Stat(filepath.Join(root, "pnpm-lock.yaml")); err == nil {
-		return "pnpm"
+	lockfiles := []nodeLockfile{
+		{"pnpm-lock.yaml", "pnpm"},
+		{"pnpm-workspace.yaml", "pnpm"},
+		{"yarn.lock", "yarn"},
+		{"bun.lock", "bun"},
+		{"bun.lockb", "bun"},
+		{"package-lock.json", "npm"},
 	}
-	if _, err := os.Stat(filepath.Join(root, "pnpm-workspace.yaml")); err == nil {
-		return "pnpm"
-	}
-	if _, err := os.Stat(filepath.Join(root, "yarn.lock")); err == nil {
-		return "yarn"
-	}
-	if _, err := os.Stat(filepath.Join(root, "bun.lock")); err == nil {
-		return "bun"
-	}
-	if _, err := os.Stat(filepath.Join(root, "bun.lockb")); err == nil {
-		return "bun"
-	}
-	if _, err := os.Stat(filepath.Join(root, "package-lock.json")); err == nil {
-		return "npm"
-	}
-	return "npm"
+	return detectAvailableNodePackageManager(root, lockfiles, execLookPath)
 }
 
 
