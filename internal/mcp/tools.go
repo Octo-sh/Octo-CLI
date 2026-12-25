@@ -283,7 +283,11 @@ func handleRunAndVerify(ctx context.Context, args map[string]interface{}) (CallT
 		_ = intelligence.TeardownExecution(model, plan, report.RunningHandles(), teardownOpts)
 	}
 
-	data, err := json.MarshalIndent(report, "", "  ")
+	var payload any = report
+	if !report.Success {
+		payload = compactRunFailure(report)
+	}
+	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return toolError(fmt.Sprintf("failed to serialize report: %v", err)), nil
 	}
@@ -295,6 +299,48 @@ func handleRunAndVerify(ctx context.Context, args map[string]interface{}) (CallT
 			Text: string(data),
 		}},
 	}, nil
+}
+
+// RunFailureSummary is a compact, agent-friendly error payload returned by octo_run_and_verify
+// so failures do not dump the full ExecutionPlan/topology/decisions graph into tool output.
+type RunFailureSummary struct {
+	ProjectName       string                             `json:"project_name"`
+	Success           bool                               `json:"success"`
+	VerifiedStartup   bool                               `json:"verified_startup"`
+	ErrorCode         intelligence.FailureCode           `json:"error_code,omitempty"`
+	FailureReason     string                             `json:"failure_reason,omitempty"`
+	RootCause         string                             `json:"root_cause,omitempty"`
+	SuggestedFix      string                             `json:"suggested_fix,omitempty"`
+	FailedSteps       []intelligence.ExecutionStepResult `json:"failed_steps,omitempty"`
+	Failures          []intelligence.ExecutionFailure    `json:"failures,omitempty"`
+	ActiveProcesses   []intelligence.ActiveProcess       `json:"active_processes,omitempty"`
+	LogDir            string                             `json:"log_dir,omitempty"`
+	TeardownPerformed bool                               `json:"teardown_performed,omitempty"`
+	Hint              string                             `json:"hint,omitempty"`
+}
+
+func compactRunFailure(report intelligence.ExecutionReport) RunFailureSummary {
+	var failedSteps []intelligence.ExecutionStepResult
+	for _, s := range report.Steps {
+		if s.Status == intelligence.StepFailed || s.Status == intelligence.StepStartedNotConfirmed {
+			failedSteps = append(failedSteps, s)
+		}
+	}
+	return RunFailureSummary{
+		ProjectName:       report.ProjectName,
+		Success:           false,
+		VerifiedStartup:   report.VerifiedStartup,
+		ErrorCode:         report.ErrorCode,
+		FailureReason:     report.FailureReason,
+		RootCause:         report.RootCause,
+		SuggestedFix:      report.SuggestedFix,
+		FailedSteps:       failedSteps,
+		Failures:          report.Failures,
+		ActiveProcesses:   report.ActiveProcesses,
+		LogDir:            report.LogDir,
+		TeardownPerformed: report.TeardownPerformed,
+		Hint:              "Use octo://execution-plan or octo_diagnose for full plan and decision details.",
+	}
 }
 
 type DiagnosisResult struct {
