@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Octo-sh/Octo-CLI/internal/intelligence"
 )
 
 func TestServerInitialize(t *testing.T) {
@@ -415,5 +417,49 @@ func TestServerTargetSelection_RunAndVerify(t *testing.T) {
 	_ = json.Unmarshal(resData, &mutExRes)
 	if !mutExRes.IsError || !strings.Contains(mutExRes.Content[0].Text, "cannot combine") {
 		t.Fatalf("expected mutual exclusion error, got: %#v", mutExRes)
+	}
+}
+
+func TestCompactRunFailureOmitsPlanAndDecisions(t *testing.T) {
+	report := intelligence.ExecutionReport{
+		ProjectName:   "expense-tracker-mern",
+		Success:       false,
+		ErrorCode:     intelligence.FailurePortConflict,
+		FailureReason: "port 3000 is already in use",
+		RootCause:     "Another process is listening on TCP port 3000",
+		SuggestedFix:  "Stop the conflicting process or assign a different PORT",
+		Plan: intelligence.ExecutionPlan{
+			ProjectName: "expense-tracker-mern",
+			Steps:       []intelligence.ExecutionStep{{ID: "step.1", Phase: intelligence.PhaseStart, Command: "npm start"}},
+		},
+		Steps: []intelligence.ExecutionStepResult{
+			{ID: "component.web.prepare", Status: intelligence.StepSucceeded},
+			{ID: "component.web.start", Status: intelligence.StepFailed, Reason: "EADDRINUSE"},
+		},
+		Decisions: []intelligence.DecisionTraceEntry{{Name: "run_command", Value: "npm start"}},
+		LogDir:    "/tmp/octo-logs",
+	}
+
+	compact := compactRunFailure(report)
+	if compact.Success {
+		t.Fatal("expected success=false")
+	}
+	if len(compact.FailedSteps) != 1 || compact.FailedSteps[0].ID != "component.web.start" {
+		t.Fatalf("expected only failed step, got %+v", compact.FailedSteps)
+	}
+	raw, err := json.Marshal(compact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, forbidden := range []string{`"plan"`, `"decisions"`, `"topology"`, "component.web.prepare"} {
+		if strings.Contains(text, forbidden) {
+			t.Fatalf("compact failure unexpectedly contained %s: %s", forbidden, text)
+		}
+	}
+	for _, want := range []string{`"project_name":"expense-tracker-mern"`, `"error_code":"PORT_CONFLICT"`, `"log_dir":"/tmp/octo-logs"`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("compact failure missing %s: %s", want, text)
+		}
 	}
 }
