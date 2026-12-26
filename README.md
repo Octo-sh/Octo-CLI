@@ -53,13 +53,13 @@ brew install octo
 ### 2. Curl Script (macOS & Linux)
 Automatic OS and architecture detection, integrity verification via SHA-256 checksums, and installation to `/usr/local/bin` (falls back to `~/.local/bin`):
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Octo-sh/Octo-CLI/v2.0.1/install.sh | OCTO_VERSION=v2.0.1 sh
+curl -fsSL https://raw.githubusercontent.com/Octo-sh/Octo-CLI/v2.0.2/install.sh | OCTO_VERSION=v2.0.2 sh
 ```
 
 ### 3. PowerShell One-Liner (Windows)
 Automatic architecture detection, SHA-256 verification, installation to `%LOCALAPPDATA%\Programs\octo`, and PATH registration:
 ```powershell
-$env:OCTO_VERSION="v2.0.1"; irm https://raw.githubusercontent.com/Octo-sh/Octo-CLI/v2.0.1/install.ps1 | iex
+$env:OCTO_VERSION="v2.0.2"; irm https://raw.githubusercontent.com/Octo-sh/Octo-CLI/v2.0.2/install.ps1 | iex
 ```
 
 ### 4. Scoop (Windows)
@@ -67,7 +67,7 @@ Install via the Octo bucket or directly from the manifest URL:
 ```powershell
 # Via bucket
 scoop bucket add octo https://github.com/Octo-sh/Octo-CLI
-scoop install octo@2.0.1
+scoop install octo@2.0.2
 
 # Or direct manifest URL
 scoop install https://raw.githubusercontent.com/Octo-sh/Octo-CLI/main/bucket/octo.json
@@ -76,11 +76,11 @@ scoop install https://raw.githubusercontent.com/Octo-sh/Octo-CLI/main/bucket/oct
 ### 5. Go Install (Any Platform with Go 1.25.6+)
 Build and install from source:
 ```bash
-go install github.com/Octo-sh/Octo-CLI/v2/cmd/octo@v2.0.1
+go install github.com/Octo-sh/Octo-CLI/v2/cmd/octo@v2.0.2
 ```
 
 ### 6. Manual Release Binaries
-Precompiled standalone archives and `checksums.txt` are available on the [GitHub Releases page](https://github.com/Octo-sh/Octo-CLI/releases/tag/v2.0.1) for macOS (Apple Silicon & Intel), Linux (x86_64 & ARM64), and Windows (x64 & ARM64).
+Precompiled standalone archives and `checksums.txt` are available on the [GitHub Releases page](https://github.com/Octo-sh/Octo-CLI/releases/tag/v2.0.2) for macOS (Apple Silicon & Intel), Linux (x86_64 & ARM64), and Windows (x64 & ARM64).
 
 
 ---
@@ -233,9 +233,9 @@ claude mcp add octo -- octo mcp
 Any repository can use Octo as an automated, zero-configuration smoke gate in GitHub Actions using the official composite action:
 
 ```yaml
-# 2-line automated CI verification gate (defaults: version: v2.0.1, command: verify, args: --json)
+# 2-line automated CI verification gate (defaults: version: v2.0.2, command: verify, args: --json)
 - name: Octo CI Smoke Gate
-  uses: Octo-sh/Octo-CLI@v2.0.1
+  uses: Octo-sh/Octo-CLI@v2.0.2
 ```
 
 ### Complete Workflow (`.github/workflows/smoke-gate.yml`)
@@ -258,28 +258,28 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Octo CI Smoke Gate
-        uses: Octo-sh/Octo-CLI@v2.0.1
+        uses: Octo-sh/Octo-CLI@v2.0.2
         with:
-          version: v2.0.1
+          version: v2.0.2
           command: verify
           args: --json
 ```
 
 The action automatically detects runner OS (Linux, macOS, Windows) and architecture (x86_64, ARM64), installs the pinned prebuilt release binary, and executes verification.
 
-To pin a specific CLI release, pass `version` (`v2.0.1` by default, any released `vX.Y.Z` tag, or `local` to build from a local checkout):
+To pin a specific CLI release, pass `version` (`v2.0.2` by default, any released `vX.Y.Z` tag, or `local` to build from a local checkout):
 ```yaml
       - name: Enforce Verified Strategy Lockfile
-        uses: Octo-sh/Octo-CLI@v2.0.1
+        uses: Octo-sh/Octo-CLI@v2.0.2
         with:
-          version: v2.0.1
+          version: v2.0.2
           command: verify
           args: --strict
 ```
 
 | Input | Description | Default |
 | :--- | :--- | :--- |
-| `version` | Pinned Octo release tag to install (`vX.Y.Z`, or `local` to build from checkout) | `v2.0.1` |
+| `version` | Pinned Octo release tag to install (`vX.Y.Z`, or `local` to build from checkout) | `v2.0.2` |
 | `working-directory` | Directory to execute `octo` within | `.` |
 | `command` | Octo command to run (`verify`, `run`, `inspect`, `plan`) | `verify` |
 | `args` | Additional flags or arguments passed to `octo` | `--json` |
