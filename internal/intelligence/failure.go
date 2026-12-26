@@ -268,7 +268,9 @@ func DiagnoseExecutionFailure(reason string, err error) FailureDiagnostic {
 
 	// 4. Port conflicts (must precede generic startup/connection failures, but never match
 	// "connection refused" — which means nothing is listening — or words like "exports").
-	if strings.Contains(lower, "connection refused") &&
+	if (strings.Contains(lower, "connection refused") ||
+		strings.Contains(lower, "actively refused") ||
+		strings.Contains(lower, "no connection could be made")) &&
 		!strings.Contains(lower, "address already in use") &&
 		!strings.Contains(lower, "eaddrinuse") &&
 		!strings.Contains(lower, "port conflict") &&
