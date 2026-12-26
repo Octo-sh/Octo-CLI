@@ -51,8 +51,9 @@ func TestVerifyReportsUnavailablePort(t *testing.T) {
 	if len(results) != 1 || results[0].Passed {
 		t.Fatalf("expected 1 failed result, got %+v", results)
 	}
-	if results[0].ErrorCode != FailurePortConflict {
-		t.Fatalf("expected ErrorCode FailurePortConflict, got %s", results[0].ErrorCode)
+	// A free port refusing connections means nothing is listening yet, not a port conflict.
+	if results[0].ErrorCode != FailureHealthcheckTimeout {
+		t.Fatalf("expected ErrorCode FailureHealthcheckTimeout, got %s", results[0].ErrorCode)
 	}
 	if results[0].RootCause == "" || results[0].SuggestedFix == "" {
 		t.Fatalf("expected RootCause and SuggestedFix, got %+v", results[0])
