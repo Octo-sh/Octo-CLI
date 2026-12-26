@@ -179,7 +179,7 @@ jobs:
       - name: Install via go install and verify version (macOS/Linux)
         if: runner.os != 'Windows'
         run: |
-          GOPROXY=direct go install "github.com/Octo-sh/Octo-CLI/cmd/octo@${TAG}"
+          GOPROXY=direct go install "github.com/Octo-sh/Octo-CLI/v2/cmd/octo@${TAG}"
           GOBIN_DIR="$(go env GOPATH)/bin"
           export PATH="${GOBIN_DIR}:$PATH"
           VERSION_OUTPUT="$(octo --version)"
@@ -195,7 +195,7 @@ jobs:
         shell: pwsh
         run: |
           $env:GOPROXY = "direct"
-          go install "github.com/Octo-sh/Octo-CLI/cmd/octo@$($env:TAG)"
+          go install "github.com/Octo-sh/Octo-CLI/v2/cmd/octo@$($env:TAG)"
           $goBin = Join-Path (go env GOPATH) "bin"
           $env:Path = "$goBin;$env:Path"
           $versionOutput = octo --version
