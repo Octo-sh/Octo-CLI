@@ -319,3 +319,26 @@ func TestShellAdapterStartUnbuffersPythonOutput(t *testing.T) {
 	}
 	t.Fatalf("expected unbuffered python stdout while process is still alive, got %q", op.Output())
 }
+
+func TestShellAdapterExecuteCancelsProcessGroup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix process-group sleep test")
+	}
+	ctx, cancel := context.WithTimeout(withSilentExecution(context.Background(), true), 200*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	err := (ShellAdapter{}).Execute(ctx, ExecutionStep{
+		ID:      "install.slow",
+		Phase:   PhaseInstall,
+		Command: "sleep 30 & wait",
+	}, ResolvedEnvironment{})
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("expected canceled shell execution to return an error")
+	}
+	if elapsed > 4*time.Second {
+		t.Fatalf("expected Execute to terminate process group promptly on context cancel, took %s", elapsed)
+	}
+}
