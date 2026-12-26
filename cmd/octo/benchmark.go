@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Octo-sh/Octo-CLI/internal/benchmark"
-	"github.com/Octo-sh/Octo-CLI/internal/ui"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/benchmark"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/ui"
 	"github.com/spf13/cobra"
 )
 

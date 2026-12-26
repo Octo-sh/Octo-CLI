@@ -6,7 +6,7 @@ import (
   "os"
   "path/filepath"
   "strings"
-    "github.com/Octo-sh/Octo-CLI/internal/secrets"
+    "github.com/Octo-sh/Octo-CLI/v2/internal/secrets"
   "sort"
 )
 

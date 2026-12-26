@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/Octo-sh/Octo-CLI/internal/intelligence"
-	"github.com/Octo-sh/Octo-CLI/internal/ui"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/intelligence"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/ui"
 	"github.com/spf13/cobra"
 )
 

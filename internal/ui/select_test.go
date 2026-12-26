@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Octo-sh/Octo-CLI/internal/intelligence"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/intelligence"
 )
 
 func TestDecisionModelViewCircles(t *testing.T) {

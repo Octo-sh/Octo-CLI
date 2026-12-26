@@ -11,7 +11,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/Octo-sh/Octo-CLI/internal/intelligence"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/intelligence"
 )
 
 // SetupBudget bounds the prepare, provision, install and setup phases of a

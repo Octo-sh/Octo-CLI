@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/Octo-sh/Octo-CLI/internal/intelligence"
-	"github.com/Octo-sh/Octo-CLI/internal/secrets"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/intelligence"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/secrets"
 )
 
 func DefaultResources() []Resource {

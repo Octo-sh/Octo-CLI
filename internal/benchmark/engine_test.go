@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Octo-sh/Octo-CLI/internal/intelligence"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/intelligence"
 )
 
 func TestEvaluateRepository(t *testing.T) {
