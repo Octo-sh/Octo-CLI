@@ -101,6 +101,8 @@ type FailureDiagnostic struct {
 }
 
 var (
+	wordPortPattern = regexp.MustCompile(`\bport\b`)
+
 	envMissingPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`missing required environment variables?:\s*\[?([A-Z0-9_]+)\]?`),
 		regexp.MustCompile(`(?:environment variable|secret|variable)\s+['"]?([A-Z0-9_]{3,})['"]?\s+is (?:not set|required|missing)`),
@@ -211,7 +213,17 @@ func DiagnoseExecutionFailure(reason string, err error) FailureDiagnostic {
 		}
 	}
 
-	// 2. Missing environment secrets / configuration
+	// 2. Missing or invalid environment secrets / connection configuration
+	if strings.Contains(lower, "invalid connection string") ||
+		strings.Contains(lower, "failed to parse connection string") ||
+		strings.Contains(lower, "invalid mongodb uri") {
+		return FailureDiagnostic{
+			Code:         FailureMissingEnvSecret,
+			Class:        FailureClassMissingEnvSecret,
+			RootCause:    "A database or service connection string is invalid or still set to a placeholder value.",
+			SuggestedFix: "Check your .env / config/*.env file for placeholder or malformed connection strings (such as MONGO_URI or DATABASE_URL) and set a valid URI.",
+		}
+	}
 	if strings.Contains(lower, "missing required environment variable") ||
 		strings.Contains(lower, "missing required env") ||
 		strings.Contains(lower, "required environment variables: [") ||
@@ -254,16 +266,35 @@ func DiagnoseExecutionFailure(reason string, err error) FailureDiagnostic {
 		}
 	}
 
-	// 4. Port conflicts
+	// 4. Port conflicts (must precede generic startup/connection failures, but never match
+	// "connection refused" — which means nothing is listening — or words like "exports").
+	if strings.Contains(lower, "connection refused") &&
+		!strings.Contains(lower, "address already in use") &&
+		!strings.Contains(lower, "eaddrinuse") &&
+		!strings.Contains(lower, "port conflict") &&
+		!strings.Contains(lower, "port collision") {
+		port := ExtractPortFromText(msg)
+		rootCause := "The target TCP port refused connections — the process did not start listening."
+		if port > 0 {
+			rootCause = fmt.Sprintf("TCP port %d refused connections — the process exited or did not bind to that port.", port)
+		}
+		return FailureDiagnostic{
+			Code:         FailureHealthcheckTimeout,
+			Class:        FailureClassHealthcheckTimeout,
+			RootCause:    rootCause,
+			SuggestedFix: "Inspect process logs for startup crashes or missing database/environment configuration.",
+			Port:         port,
+		}
+	}
 	if strings.Contains(lower, "address already in use") ||
 		strings.Contains(lower, "port is not reachable") ||
-		(strings.Contains(lower, "not reachable") && strings.Contains(lower, "port")) ||
+		(strings.Contains(lower, "not reachable") && wordPortPattern.MatchString(lower)) ||
 		strings.Contains(lower, "bind: address already in use") ||
 		strings.Contains(lower, "port conflict") ||
 		strings.Contains(lower, "port collision") ||
 		strings.Contains(lower, "eaddrinuse") ||
 		(strings.Contains(lower, "requested tcp port") && strings.Contains(lower, "unavailable")) ||
-		(strings.Contains(lower, "startup verification failed") && strings.Contains(lower, "port")) {
+		(strings.Contains(lower, "startup verification failed") && wordPortPattern.MatchString(lower)) {
 		port := ExtractPortFromText(msg)
 		if port > 0 {
 			nextPort := FindNextFreePort(port+1, nil)
