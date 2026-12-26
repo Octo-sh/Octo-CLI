@@ -115,6 +115,12 @@ func TestClassifyExecutionFailure(t *testing.T) {
 			expected: FailureClassHealthcheckTimeout,
 		},
 		{
+			name:     "missing node env file",
+			reason:   "process exited prematurely: exit status 9\n> tsx --env-file=.env ./src/server.ts\n\nnode: .env: not found",
+			err:      nil,
+			expected: FailureClassMissingEnvSecret,
+		},
+		{
 			name:     "unknown generic failure",
 			reason:   "something completely unrecognized happened",
 			err:      nil,

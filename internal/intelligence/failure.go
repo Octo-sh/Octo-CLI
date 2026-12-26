@@ -214,6 +214,17 @@ func DiagnoseExecutionFailure(reason string, err error) FailureDiagnostic {
 	}
 
 	// 2. Missing or invalid environment secrets / connection configuration
+	if strings.Contains(lower, "node: .env: not found") ||
+		(strings.Contains(lower, "--env-file") && strings.Contains(lower, "not found")) ||
+		(strings.Contains(lower, ".env") && strings.Contains(lower, "no such file or directory")) ||
+		(strings.Contains(lower, ".env") && strings.Contains(lower, "enoent")) {
+		return FailureDiagnostic{
+			Code:         FailureMissingEnvSecret,
+			Class:        FailureClassMissingEnvSecret,
+			RootCause:    "A required environment file (such as .env) is missing from the repository.",
+			SuggestedFix: "Copy .env.example to .env (if present) or run 'octo env init' and fill in required values.",
+		}
+	}
 	if strings.Contains(lower, "invalid connection string") ||
 		strings.Contains(lower, "failed to parse connection string") ||
 		strings.Contains(lower, "invalid mongodb uri") {
