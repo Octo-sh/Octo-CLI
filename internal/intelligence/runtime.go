@@ -153,10 +153,18 @@ func (ShellAdapter) Supports(step ExecutionStep) bool {
 }
 
 func createShellCmdContext(ctx context.Context, command string) *exec.Cmd {
+	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
-		return exec.CommandContext(ctx, "cmd", "/C", command)
+		cmd = exec.CommandContext(ctx, "cmd", "/C", command)
+	} else {
+		cmd = exec.CommandContext(ctx, "sh", "-c", command)
 	}
-	return exec.CommandContext(ctx, "sh", "-c", command)
+	setProcessGroup(cmd)
+	cmd.Cancel = func() error {
+		return terminateCommandGroup(cmd)
+	}
+	cmd.WaitDelay = 2 * time.Second
+	return cmd
 }
 
 func createShellCmd(command string) *exec.Cmd {

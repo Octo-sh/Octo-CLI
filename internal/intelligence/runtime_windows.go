@@ -14,6 +14,16 @@ func setProcessGroup(cmd *exec.Cmd) {
 	// Process groups are not configured via Setpgid on Windows
 }
 
+func terminateCommandGroup(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil {
+		return nil
+	}
+	if cmd.Process.Pid > 0 {
+		_ = exec.Command("taskkill", "/F", "/T", "/PID", fmt.Sprintf("%d", cmd.Process.Pid)).Run()
+	}
+	return cmd.Process.Kill()
+}
+
 func gracefulStopShellProcess(cmd *exec.Cmd, waitDone <-chan struct{}, timeout time.Duration) error {
 	if cmd == nil || cmd.Process == nil {
 		return nil
