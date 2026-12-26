@@ -248,10 +248,11 @@ func handleRunAndVerify(ctx context.Context, args map[string]interface{}) (CallT
 		logDir = ld
 	}
 	opts := intelligence.ExecutionOptions{
-		Detach:  detach,
-		Silent:  true,
-		Sandbox: sandbox,
-		LogDir:  logDir,
+		Detach:     detach,
+		VerifyOnly: !detach,
+		Silent:     true,
+		Sandbox:    sandbox,
+		LogDir:     logDir,
 		// Record the lock at the same verified-startup checkpoint as the CLI.
 		// A persistence failure fails the run instead of being swallowed.
 		OnVerifiedStartup: func(rep intelligence.ExecutionReport) error {
@@ -281,6 +282,7 @@ func handleRunAndVerify(ctx context.Context, args map[string]interface{}) (CallT
 		teardownOpts := opts
 		teardownOpts.OwnedServices = report.OwnedServices
 		_ = intelligence.TeardownExecution(model, plan, report.RunningHandles(), teardownOpts)
+		report.TeardownPerformed = true
 	}
 
 	var payload any = report
