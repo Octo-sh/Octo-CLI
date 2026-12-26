@@ -463,3 +463,42 @@ func TestCompactRunFailureOmitsPlanAndDecisions(t *testing.T) {
 		}
 	}
 }
+
+func TestRunAndVerifyAttachedReturnsSuccessPromptly(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/smoke\ngo 1.24\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	src := `package main
+
+import (
+	"fmt"
+	"net/http"
+)
+
+func main() {
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "ok")
+	})
+	_ = http.ListenAndServe(":18923", nil)
+}
+`
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := handleRunAndVerify(context.Background(), map[string]interface{}{
+		"path":    root,
+		"detach":  false,
+		"timeout": 15,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("expected attached verify-only run to succeed promptly instead of timing out, got: %s", res.Content[0].Text)
+	}
+	if !strings.Contains(res.Content[0].Text, `"verified_startup": true`) || !strings.Contains(res.Content[0].Text, `"success": true`) {
+		t.Fatalf("expected verified_startup=true and success=true, got: %s", res.Content[0].Text)
+	}
+}

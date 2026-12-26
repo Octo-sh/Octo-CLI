@@ -60,6 +60,7 @@ type ActiveProcess struct {
 // ExecutionOptions configures execution behavior.
 type ExecutionOptions struct {
 	Detach            bool                               `json:"detach" yaml:"detach"`
+	VerifyOnly        bool                               `json:"verify_only,omitempty" yaml:"verify_only,omitempty"`
 	Silent            bool                               `json:"silent" yaml:"silent"`
 	Sandbox           bool                               `json:"sandbox" yaml:"sandbox"`
 	Args              []string                           `json:"args,omitempty" yaml:"args,omitempty"`
@@ -969,7 +970,7 @@ func ExecutePlanReportWithOptions(ctx context.Context, model ProjectModel, plan 
 		}
 	}
 
-	if !opts.Detach && len(running) > 0 {
+	if !opts.Detach && !opts.VerifyOnly && len(running) > 0 {
 		if err := waitForRunningProcesses(ctx, running); err != nil {
 			report.FailureReason = err.Error()
 			return report
