@@ -97,6 +97,24 @@ func TestClassifyExecutionFailure(t *testing.T) {
 			expected: FailureClassHealthcheckTimeout,
 		},
 		{
+			name:     "invalid connection string with module exports warning",
+			reason:   "Startup verification failed: process exited prematurely: Warning: Accessing non-existent property 'findOne' of module exports\nError: Invalid connection string",
+			err:      nil,
+			expected: FailureClassMissingEnvSecret,
+		},
+		{
+			name:     "connection refused is not a port conflict",
+			reason:   "TCP port 5000 is not reachable: dial tcp [::1]:5000: connect: connection refused",
+			err:      nil,
+			expected: FailureClassHealthcheckTimeout,
+		},
+		{
+			name:     "windows actively refused is not a port conflict",
+			reason:   "TCP port 5000 is not reachable: dial tcp 127.0.0.1:5000: connectex: No connection could be made because the target machine actively refused it.",
+			err:      nil,
+			expected: FailureClassHealthcheckTimeout,
+		},
+		{
 			name:     "unknown generic failure",
 			reason:   "something completely unrecognized happened",
 			err:      nil,
