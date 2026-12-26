@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Octo-sh/Octo-CLI/internal/secrets"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/secrets"
 )
 
 // FailureCode identifies a stable, machine-readable execution failure.

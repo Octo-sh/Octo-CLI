@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Octo-sh/Octo-CLI/internal/benchmark"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/benchmark"
 	"github.com/spf13/cobra"
 )
 

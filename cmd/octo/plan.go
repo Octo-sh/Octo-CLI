@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Octo-sh/Octo-CLI/internal/intelligence"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/intelligence"
 	"github.com/spf13/cobra"
 )
 

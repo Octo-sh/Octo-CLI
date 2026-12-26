@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Octo-sh/Octo-CLI/internal/mcp"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/mcp"
 	"github.com/spf13/cobra"
 )
 

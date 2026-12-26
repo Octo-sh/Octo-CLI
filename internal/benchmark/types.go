@@ -3,7 +3,7 @@ package benchmark
 import (
 	"time"
 
-	"github.com/Octo-sh/Octo-CLI/internal/intelligence"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/intelligence"
 )
 
 // BenchmarkResult records the autonomous evaluation metrics for a single repository.

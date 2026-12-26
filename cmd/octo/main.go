@@ -6,7 +6,7 @@ import (
 	"os"
 	"runtime/debug"
 
-	"github.com/Octo-sh/Octo-CLI/internal/ui"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/ui"
 	"github.com/spf13/cobra"
 )
 

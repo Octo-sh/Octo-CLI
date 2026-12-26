@@ -1,4 +1,4 @@
-module github.com/Octo-sh/Octo-CLI
+module github.com/Octo-sh/Octo-CLI/v2
 
 go 1.25.6
 

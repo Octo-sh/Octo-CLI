@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Octo-sh/Octo-CLI/internal/intelligence"
+	"github.com/Octo-sh/Octo-CLI/v2/internal/intelligence"
 )
 
 // DefaultTools returns the v2.0.0 MCP tool surface: inspect, run-and-verify, and diagnose.
