@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "description": "Pinned real-world open-source repositories for live AI-agent A/B testing (without vs. with Octo MCP).",
+  "default_prompt": "Run this project locally and verify it responds over HTTP.",
+  "octo_prompt_suffix": " (Use octo mcp tool)",
+  "repos": [
+    {
+      "name": "fastify-demo",
+      "url": "https://github.com/fastify/demo.git",
+      "sha": "d4ee38fa6bac369cddda762110b90829381ed7da",
+      "archetype": "node-backend",
+      "notes": "Clean TypeScript/Node Fastify backend baseline."
+    },
+    {
+      "name": "expense-tracker-mern",
+      "url": "https://github.com/bradtraversy/expense-tracker-mern.git",
+      "sha": "47d3c02b781f313d752f96145c98e9329535492c",
+      "archetype": "node-fullstack-snags",
+      "occupy_port": 3000,
+      "notes": "Exercises busy-port fallback (3000), config/config.env placeholder MONGO_URI, and dual yarn.lock/package-lock.json."
+    },
+    {
+      "name": "uptime-kuma",
+      "url": "https://github.com/louislam/uptime-kuma.git",
+      "sha": "90ad84f78c9f4ae9a00b0dc38cc90496694e6b73",
+      "archetype": "node-large-app",
+      "notes": "Large real-world Node application with embedded SQLite storage."
+    },
+    {
+      "name": "microblog",
+      "url": "https://github.com/miguelgrinberg/microblog.git",
+      "sha": "a975ef64864354867c88e0ed3a17ba7d17dca752",
+      "archetype": "python-flask",
+      "notes": "Classic Flask app testing Python/venv detection and startup diagnostics."
+    },
+    {
+      "name": "full-stack-fastapi-template",
+      "url": "https://github.com/tiangolo/full-stack-fastapi-template.git",
+      "sha": "7578e890e346fad139e34ce8900fd6b72ef7ccb1",
+      "archetype": "monorepo-compose",
+      "notes": "Multi-service Python + React + Compose stack testing topology and target selection."
+    }
+  ]
+}
