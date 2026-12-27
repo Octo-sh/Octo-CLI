@@ -195,6 +195,46 @@ use (
 	}
 }
 
+func TestRegression_GoWorkspaceNestedCommands(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "go.work", "go 1.25\nuse (\n\t./services/api\n\t./services/jobs\n)\n")
+	writeTestFile(t, root, "services/api/go.mod", "module example.com/api\n\ngo 1.25\n")
+	writeTestFile(t, root, "services/api/cmd/server/main.go", "package main\nfunc main() {}\n")
+	writeTestFile(t, root, "services/jobs/go.mod", "module example.com/jobs\n\ngo 1.25\n")
+	writeTestFile(t, root, "services/jobs/cmd/worker/main.go", "package main\nfunc main() {}\n")
+
+	model, err := Analyze(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !model.Monorepo || len(model.Components) != 2 {
+		t.Fatalf("expected two workspace modules, got monorepo=%t components=%+v", model.Monorepo, model.Components)
+	}
+
+	plan, err := (DeterministicPlanner{}).Plan(context.Background(), model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"api": "server", "jobs": "worker"}
+	for _, step := range plan.Steps {
+		if step.Phase != PhaseStart {
+			continue
+		}
+		cmd, ok := want[step.Component]
+		if !ok {
+			t.Fatalf("unexpected or duplicate start for %q", step.Component)
+		}
+		dir := filepath.Join(root, "services", step.Component)
+		if step.WorkDir != dir || step.Command != "go run ./cmd/"+cmd {
+			t.Errorf("%s: got %q in %q, want go run ./cmd/%s in %q", step.Component, step.Command, step.WorkDir, cmd, dir)
+		}
+		delete(want, step.Component)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing workspace starts: %v", want)
+	}
+}
+
 func TestRegression_RustAxumCargoWorkspace(t *testing.T) {
 	root := t.TempDir()
 	cargoWorkspace := `[workspace]
