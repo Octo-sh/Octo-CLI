@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/Octo-sh/Octo-CLI/v2/internal/mcp"
@@ -93,11 +94,11 @@ without overwriting existing MCP servers.`,
 		}
 
 		for _, file := range configuredFiles {
-			displayPath := file
-			if rel, err := filepath.Rel(targetDir, file); err == nil && !strings.HasPrefix(rel, "..") {
+			displayPath := file.path
+			if rel, err := filepath.Rel(targetDir, file.path); err == nil && !strings.HasPrefix(rel, "..") {
 				displayPath = rel
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "==> Configured Octo MCP server in %s\n", displayPath)
+			fmt.Fprintf(cmd.OutOrStdout(), "==> %s %s\n", file.status, displayPath)
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "\nAI coding agents (Cursor, Claude Code, Windsurf) can now use Octo tools.")
 		return nil
@@ -163,16 +164,20 @@ func generateMCPConfig(cmdName string) (string, error) {
 	return string(data) + "\n", nil
 }
 
-// initMCPConfigs creates or merges .mcp.json and .cursor/mcp.json in targetDir.
-func initMCPConfigs(targetDir, cmdName string, forceCursor bool) ([]string, error) {
-	var configured []string
+type mcpConfigResult struct {
+	path   string
+	status string
+}
 
+// initMCPConfigs creates or merges .mcp.json and .cursor/mcp.json in targetDir.
+func initMCPConfigs(targetDir, cmdName string, forceCursor bool) ([]mcpConfigResult, error) {
 	// 1. Root .mcp.json
 	rootMcpPath := filepath.Join(targetDir, ".mcp.json")
-	if err := mergeMCPConfigFile(rootMcpPath, cmdName); err != nil {
+	status, err := mergeMCPConfigFile(rootMcpPath, cmdName)
+	if err != nil {
 		return nil, fmt.Errorf("failed to configure %s: %w", rootMcpPath, err)
 	}
-	configured = append(configured, rootMcpPath)
+	configured := []mcpConfigResult{{path: rootMcpPath, status: status}}
 
 	// 2. .cursor/mcp.json (if .cursor/ directory or file exists, or forceCursor is true)
 	cursorDir := filepath.Join(targetDir, ".cursor")
@@ -186,10 +191,11 @@ func initMCPConfigs(targetDir, cmdName string, forceCursor bool) ([]string, erro
 	}
 
 	if cursorExists || forceCursor {
-		if err := mergeMCPConfigFile(cursorMcpPath, cmdName); err != nil {
+		status, err := mergeMCPConfigFile(cursorMcpPath, cmdName)
+		if err != nil {
 			return nil, fmt.Errorf("failed to configure %s: %w", cursorMcpPath, err)
 		}
-		configured = append(configured, cursorMcpPath)
+		configured = append(configured, mcpConfigResult{path: cursorMcpPath, status: status})
 	}
 
 	return configured, nil
@@ -197,14 +203,16 @@ func initMCPConfigs(targetDir, cmdName string, forceCursor bool) ([]string, erro
 
 // mergeMCPConfigFile safely writes or merges the "octo" server entry into filePath
 // preserving all existing MCP servers and other JSON attributes.
-func mergeMCPConfigFile(filePath, cmdName string) error {
+func mergeMCPConfigFile(filePath, cmdName string) (string, error) {
+	status := "Updated"
 	var root map[string]any
 
 	data, err := os.ReadFile(filePath)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			return fmt.Errorf("read %s: %w", filePath, err)
+			return "", fmt.Errorf("read %s: %w", filePath, err)
 		}
+		status = "Created"
 		root = make(map[string]any)
 	} else {
 		trimmed := bytes.TrimSpace(data)
@@ -212,7 +220,7 @@ func mergeMCPConfigFile(filePath, cmdName string) error {
 			root = make(map[string]any)
 		} else {
 			if err := json.Unmarshal(trimmed, &root); err != nil {
-				return fmt.Errorf("failed to parse existing JSON in %s: %w (ensure file is valid JSON)", filePath, err)
+				return "", fmt.Errorf("failed to parse existing JSON in %s: %w (ensure file is valid JSON)", filePath, err)
 			}
 		}
 	}
@@ -232,26 +240,32 @@ func mergeMCPConfigFile(filePath, cmdName string) error {
 		mcpServers = make(map[string]any)
 	}
 
-	mcpServers["octo"] = map[string]any{
+	octo := map[string]any{
 		"command": cmdName,
 		"args":    []any{"mcp"},
 	}
+	// Compare the decoded entry so a repeat run preserves the user's
+	// formatting and the file's modification time.
+	if reflect.DeepEqual(mcpServers["octo"], octo) {
+		return "Unchanged", nil
+	}
+	mcpServers["octo"] = octo
 	root["mcpServers"] = mcpServers
 
 	formatted, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
-		return fmt.Errorf("marshal %s: %w", filePath, err)
+		return "", fmt.Errorf("marshal %s: %w", filePath, err)
 	}
 	formatted = append(formatted, '\n')
 
 	dir := filepath.Dir(filePath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("create directory %s: %w", dir, err)
+		return "", fmt.Errorf("create directory %s: %w", dir, err)
 	}
 
 	if err := os.WriteFile(filePath, formatted, 0644); err != nil {
-		return fmt.Errorf("write %s: %w", filePath, err)
+		return "", fmt.Errorf("write %s: %w", filePath, err)
 	}
 
-	return nil
+	return status, nil
 }
