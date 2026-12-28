@@ -251,6 +251,41 @@ func TestMcpInitCommand_NewRepository(t *testing.T) {
 	}
 }
 
+func TestMcpInitCommand_FileStatus(t *testing.T) {
+	resetMcpFlags()
+	t.Cleanup(resetMcpFlags)
+
+	root := t.TempDir()
+	rootPath := filepath.Join(root, ".mcp.json")
+	// An equivalent entry with different formatting should not be rewritten.
+	initial := `{"mcpServers":{"octo":{"args":["mcp"],"command":"octo"}},"custom":1}`
+	if err := os.WriteFile(rootPath, []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := mcpInitCmd
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	if err := cmd.Flags().Set("cursor", "true"); err != nil {
+		t.Fatal(err)
+	}
+	cursorPath := filepath.Join(".cursor", "mcp.json")
+	for _, status := range []string{"Created", "Unchanged"} {
+		out.Reset()
+		if err := cmd.RunE(cmd, []string{root}); err != nil {
+			t.Fatal(err)
+		}
+		want := "==> Unchanged .mcp.json\n==> " + status + " " + cursorPath + "\n"
+		if !strings.HasPrefix(out.String(), want) {
+			t.Errorf("expected prefix %q, got %q", want, out.String())
+		}
+	}
+	if got, err := os.ReadFile(rootPath); err != nil || string(got) != initial {
+		t.Errorf("expected original .mcp.json bytes, got %q, err %v", got, err)
+	}
+}
+
 func TestMcpInitCommand_DirFlag(t *testing.T) {
 	resetMcpFlags()
 	t.Cleanup(resetMcpFlags)
@@ -439,6 +474,11 @@ func TestMcpInitCommand_SafeMergeExistingServers(t *testing.T) {
 
 	if err := cmd.RunE(cmd, []string{root}); err != nil {
 		t.Fatalf("mcp init failed: %v", err)
+	}
+
+	want := "==> Updated .mcp.json\n==> Updated " + filepath.Join(".cursor", "mcp.json") + "\n"
+	if !strings.HasPrefix(out.String(), want) {
+		t.Errorf("expected prefix %q, got %q", want, out.String())
 	}
 
 	// Verify root .mcp.json preserved "github" and "customSetting"
