@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -199,8 +200,8 @@ func TestRegression_RustAxumCargoWorkspace(t *testing.T) {
 	root := t.TempDir()
 	cargoWorkspace := `[workspace]
 members = [
-    "crates/server",
     "crates/worker",
+    "crates/server",
 ]
 `
 	if err := os.WriteFile(filepath.Join(root, "Cargo.toml"), []byte(cargoWorkspace), 0644); err != nil {
@@ -239,12 +240,40 @@ members = [
 		t.Fatalf("PackageManager = %q, want 'cargo'", model.PackageManager)
 	}
 
+	if !model.Monorepo || len(model.Components) != 2 {
+		t.Fatalf("expected a workspace with two components, got monorepo=%t components=%d", model.Monorepo, len(model.Components))
+	}
+	for _, name := range []string{"server", "worker"} {
+		member := findComponent(model.Components, name)
+		if member == nil || member.Path != "crates/"+name || member.RunCommand != "cargo run -p "+name {
+			t.Fatalf("unexpected Cargo member %q: %+v", name, member)
+		}
+	}
+
 	plan, err := (DeterministicPlanner{}).Plan(context.Background(), model)
 	if err != nil {
 		t.Fatalf("Plan failed: %v", err)
 	}
-	if len(plan.Steps) == 0 {
-		t.Fatal("expected plan steps")
+	var starts []string
+	for _, step := range plan.Steps {
+		if step.Phase != PhaseStart {
+			continue
+		}
+		if step.WorkDir != filepath.Join(root, "crates", step.Component) || step.Command != "cargo run -p "+step.Component {
+			t.Errorf("unexpected start for %q: %q in %q", step.Component, step.Command, step.WorkDir)
+		}
+		starts = append(starts, step.Component)
+	}
+	if !reflect.DeepEqual(starts, []string{"server", "worker"}) {
+		t.Fatalf("start order = %v, want [server worker]", starts)
+	}
+
+	again, err := (DeterministicPlanner{}).Plan(context.Background(), model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(plan.Steps, again.Steps) {
+		t.Fatal("planning the same Cargo workspace twice yielded different steps")
 	}
 }
 
