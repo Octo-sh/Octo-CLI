@@ -110,6 +110,7 @@ type ProjectModel struct {
 	Root string `json:"root" yaml:"root"`
 	Language string `json:"language,omitempty" yaml:"language,omitempty"`
 	RuntimeVersion string `json:"runtime_version,omitempty" yaml:"runtime_version,omitempty"`
+	rustVersionIsMinimum bool
 	Framework string `json:"framework,omitempty" yaml:"framework,omitempty"`
 	PackageManager string `json:"package_manager,omitempty" yaml:"package_manager,omitempty"`
 	RunCommand string `json:"run_command,omitempty" yaml:"run_command,omitempty"`

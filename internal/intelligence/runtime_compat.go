@@ -93,13 +93,24 @@ func CheckRuntimeCompatibility(ctx context.Context, model ProjectModel) RuntimeC
 			return check
 		}
 		check.DetectedVersion = normalizeVersion(currentVersion)
-		if model.RuntimeVersion != "" && !IsVersionCompatible(model.RuntimeVersion, check.DetectedVersion) {
+		required := rustVersionRequirement(model)
+		if required != "" && !IsVersionCompatible(required, check.DetectedVersion) {
 			check.Compatible = false
-			check.Message = fmt.Sprintf("Installed Rust %s does not satisfy required version constraint %s.", check.DetectedVersion, model.RuntimeVersion)
+			check.Message = fmt.Sprintf("Installed Rust %s does not satisfy required version constraint %s.", check.DetectedVersion, required)
 		}
 	}
 
 	return check
+}
+
+var bareCargoRustVersion = regexp.MustCompile(`^[0-9]+(\.[0-9]+){0,2}$`)
+
+func rustVersionRequirement(model ProjectModel) string {
+	// Cargo's rust-version is a minimum; explicit toolchain pins are not.
+	if model.rustVersionIsMinimum && bareCargoRustVersion.MatchString(model.RuntimeVersion) {
+		return ">=" + model.RuntimeVersion
+	}
+	return model.RuntimeVersion
 }
 
 // DetectVirtualEnv locates an existing Python virtualenv directory in the workspace.

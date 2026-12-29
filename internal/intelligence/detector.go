@@ -15,6 +15,7 @@ type DetectedProject struct {
 	Language string
 	Version string
 	RuntimeVersion string
+	rustVersionIsMinimum bool
 	RunCommand string
 	Port int
 	PackageManager string
@@ -560,6 +561,7 @@ func detectRustProject(root string) (DetectedProject, error) {
 		project.Version = rustVer
 	} else if rustVersion != "" {
 		project.Version = rustVersion
+		project.rustVersionIsMinimum = true
 	} else if pkgVersion != "" {
 		project.Version = pkgVersion
 	}
