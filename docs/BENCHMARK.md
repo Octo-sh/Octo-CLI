@@ -103,12 +103,14 @@ Example output:
 
 ### Run the Complete Archetype Suite
 
-Run the full benchmark suite across all 8 archetypes:
+The built-in suite creates temporary projects and skips cases whose required tools are unavailable.
 
 ```bash
 octo benchmark --suite
-octo eval --suite --json
+octo benchmark --suite --json
 ```
+
+With `--json`, Octo prints a single JSON object. Check `total_cases` for the number of cases run (up to eight), `octo_pass_rate` for the percentage that passed, and `results` for each case's report. `octo eval` is an alias for `octo benchmark`.
 
 ---
 
@@ -129,15 +131,19 @@ To validate Octo's deterministic intelligence pipeline against complex, producti
 > - **Sub-Second Total Execution**: Even on massive monorepos with 120+ entities, full static topology DAG generation and execution planning completes in under 1 second.
 > - **100% Deterministic Pass@1**: Every repository cleanly generates non-hallucinated, dependency-ordered execution steps without human intervention.
 
-To reproduce this benchmark suite locally:
+From the repository root, run the script with Bash, Go, Git, and Python 3 installed. Use `-r owner/repo` (or `--repo owner/repo`) to replace the default list. Repeat `-r` to select multiple repositories.
 
 ```bash
-# Run against the default curated repositories:
+# Run the default list
 bash scripts/benchmark-oss.sh
 
-# Or benchmark a specific repository:
-bash scripts/benchmark-oss.sh --repo calcom/cal.com
+# Run only PocketBase
+bash scripts/benchmark-oss.sh -r pocketbase/pocketbase
 ```
+
+The script prints a summary and a Markdown table. A `PASS` means that `octo inspect` and `octo plan` both succeeded and returned valid JSON. The script does not start the application.
+
+Each run overwrites `results.json` in the cache directory (default `/tmp/octo-oss-bench`). The script reuses existing clones. Use `-c` with a fresh directory to benchmark a new checkout.
 
 ---
 
