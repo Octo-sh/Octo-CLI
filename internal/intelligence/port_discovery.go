@@ -11,8 +11,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+var portFlagPattern = regexp.MustCompile(`(?:^|\s)(?:--port|-p)(?:=|\s+)(\d{1,5})\b`)
+
 var explicitPortPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?:--port(?:=|\s+)|-p(?:=|\s+))(\d{1,5})\b`),
+	portFlagPattern,
 	regexp.MustCompile(`(?:^|\s)PORT=(\d{1,5})(?:\s|$)`),
 	regexp.MustCompile(`-Dserver\.port=(\d{1,5})\b`),
 	regexp.MustCompile(`(?:https?://|localhost:|127\.0\.0\.1:|0\.0\.0\.0:)(\d{4,5})\b`),
@@ -30,9 +32,9 @@ func discoverComponentPort(root string, component Component, command string) (in
 
 	if port, ok := extractExplicitPort(command); ok {
 		return port, []Evidence{{
-			Kind: EvidenceScript,
-			Path: filepath.ToSlash(filepath.Join(component.Path, "run command")),
-			Detail: "Selected execution command explicitly declares TCP port " + strconv.Itoa(port) + ".",
+			Kind:     EvidenceScript,
+			Path:     filepath.ToSlash(filepath.Join(component.Path, "run command")),
+			Detail:   "Selected execution command explicitly declares TCP port " + strconv.Itoa(port) + ".",
 			Strength: 0.98,
 		}}, true, nil
 	}
@@ -102,7 +104,8 @@ func ExtractPortFromText(text string) int {
 		return 0
 	}
 	patterns := []*regexp.Regexp{
-		regexp.MustCompile(`(?i)(?:TCP\s+port|port)\s+(\d{2,5})`),
+		portFlagPattern,
+		regexp.MustCompile(`(?i)(?:^|[^\w-])port\s+(\d{2,5})\b`),
 		regexp.MustCompile(`(?:127\.0\.0\.1|0\.0\.0\.0|localhost|:):(\d{2,5})\b`),
 		regexp.MustCompile(`:(\d{2,5}):\s+bind:\s+address already in use`),
 		regexp.MustCompile(`listen\s+tcp\s+:?(\d{2,5})`),
@@ -188,9 +191,9 @@ func discoverJavaApplicationPort(root, componentPath string) (int, []Evidence, e
 		}
 		rel := filepath.ToSlash(filepath.Join(componentPath, strings.TrimPrefix(path, root+string(filepath.Separator))))
 		return port, []Evidence{{
-			Kind: EvidenceConfig,
-			Path: rel,
-			Detail: "Spring application configuration explicitly declares server.port " + strconv.Itoa(port) + ".",
+			Kind:     EvidenceConfig,
+			Path:     rel,
+			Detail:   "Spring application configuration explicitly declares server.port " + strconv.Itoa(port) + ".",
 			Strength: 0.98,
 		}}, nil
 	}
@@ -356,4 +359,3 @@ func discoverGoSourcePort(root, componentPath string) (int, []Evidence, error) {
 	}
 	return discoveredPort, discoveredEvidence, nil
 }
-

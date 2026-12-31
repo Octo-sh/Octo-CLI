@@ -87,7 +87,6 @@ func TestAnalyzeDoesNotInferPortFromLanguage(t *testing.T) {
 	}
 }
 
-
 func TestAnalyzeStrictPortFromNodeScript(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte("{\"name\":\"web\",\"scripts\":{\"start\":\"vite --port 4173\"}}"), 0o644); err != nil {
@@ -246,3 +245,43 @@ func TestAnalyzeReactScriptsPortIsNonStrictAndShiftsWhenBusy(t *testing.T) {
 	}
 }
 
+func TestNodeScriptPortFlags(t *testing.T) {
+	for _, tc := range []struct {
+		script string
+		want   int
+	}{
+		{"vite --host 0.0.0.0 --port 5174", 5174},
+		{"astro dev -p 4322", 4322},
+		{"remix dev --port=8002", 8002},
+		{"vite preview -p=4174", 4174},
+		{"astro dev --port 65536", 0},
+		{"remix dev --debug-port 9229", 0},
+		{"vite --port 123456", 0},
+		{"vite --port 0", 0},
+	} {
+		t.Run(tc.script, func(t *testing.T) {
+			root := t.TempDir()
+			manifest := `{"scripts":{"dev":"` + tc.script + `","other":"vite --port 9999"}}`
+			if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(manifest), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got := ExtractPortFromText(tc.script); got != tc.want {
+				t.Errorf("text port = %d, want %d", got, tc.want)
+			}
+			port, evidence, strict, err := discoverNodeScriptPort(root, "web", "npm run dev")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if port != tc.want || strict != (tc.want != 0) {
+				t.Fatalf("script port = %d, strict = %t, want port %d", port, strict, tc.want)
+			}
+			if tc.want == 0 {
+				if len(evidence) != 0 {
+					t.Errorf("unexpected evidence: %#v", evidence)
+				}
+			} else if len(evidence) != 1 || evidence[0].Kind != EvidenceScript || evidence[0].Path != "web/package.json" {
+				t.Errorf("unexpected script evidence: %#v", evidence)
+			}
+		})
+	}
+}
